@@ -1,0 +1,79 @@
+package.json
+  s_cf81f22f71dfa9::t_7b594cfa08002a 3
+src-tauri/tauri.conf.json
+  s_cf81f22f71dfa9::t_7b594cfa08002a 4
+src-tauri/src/mcp.rs
+  s_cf81f22f71dfa9::t_696656a2749a58 48-49,61-67,69-77,180-195,217,223-226,291-292,341,380,402,427,437,455-461,463-468,470,482,486,498,504,509,511,513-514,519,533,545,549-550,567,583,601,619,636
+  s_cf81f22f71dfa9::t_ad4c83d5aea93e 1750,1753-1754,1756-1757,1759-1761,1763,1767,1769-1772,1785
+  s_cf81f22f71dfa9::t_997d919cec5127 68,196-216,218-222,462
+  s_cf81f22f71dfa9::t_bb42867615b739 1708-1710,1749,1751-1752,1755,1758,1762,1764-1766,1768,1773-1784,1786-1791
+  s_cf81f22f71dfa9::t_16a20ce2d18c3e 1792
+src/style.css
+  s_cf81f22f71dfa9::t_2239baa000dba4 47-48,53-58,61-65
+  s_cf81f22f71dfa9::t_5c51592a6df5ca 1082
+  s_cf81f22f71dfa9::t_74b9f896fa4ca0 49-52,59-60
+  s_cf81f22f71dfa9::t_997d919cec5127 1078
+  s_cf81f22f71dfa9::t_22d331a433cb26 1079-1081,1083-1085
+src-tauri/Cargo.toml
+  s_cf81f22f71dfa9::t_7b594cfa08002a 3
+src-tauri/src/lib.rs
+  s_cf81f22f71dfa9::t_22d331a433cb26 455,468,486
+  s_cf81f22f71dfa9::t_18184e4ca4c1c2 534-539,624-631
+src/menuMain.ts
+  s_cf81f22f71dfa9::t_7b594cfa08002a 99
+  s_cf81f22f71dfa9::t_f9a8dac4b08908 329-332
+src/main.ts
+  s_cf81f22f71dfa9::t_7b594cfa08002a 125
+  s_cf81f22f71dfa9::t_74b9f896fa4ca0 1234-1235
+  s_cf81f22f71dfa9::t_f3ef302c317c57 3,176-177,220-223,235,680,779-782,1194-1195,1198-1219,1225-1233,1236-1238,1400
+src/agentCompanion.ts
+  s_cf81f22f71dfa9::t_22d331a433cb26 75,190,248,371,516,534
+  s_cf81f22f71dfa9::t_997d919cec5127 364,368-369
+  s_cf81f22f71dfa9::t_81bd05634bfbbc 67-68,73-74,76-80,120,135-137,156,159-163,165-169,224-226,230,247,250-252,254-258,271-272,280,290,359-362,372-380,559,573
+  s_cf81f22f71dfa9::t_00386388a87c24 85,291-292,322
+  s_cf81f22f71dfa9::t_7cad9b45d0bb0e 23,53-56,83-84,86-89,164,242-246,249,253,321,363,365-367,370
+  s_cf81f22f71dfa9::t_227bd981420999 90,381-382
+src/catEngine.ts
+  s_cf81f22f71dfa9::t_f5421801838a4e 1,2460-2502,2532-2535,2537-2539,2541-2542,2544-2546,2548,2550,2553
+  s_cf81f22f71dfa9::t_c492aa48fbbd7c 2549,2594,2630
+obs.html
+  s_cf81f22f71dfa9::t_5c51592a6df5ca 53
+  s_cf81f22f71dfa9::t_22d331a433cb26 54
+  s_cf81f22f71dfa9::t_997d919cec5127 52
+tests/cat-switch.test.mjs
+  s_cf81f22f71dfa9::t_eb64f2ab90d33f 1-40,45-63,65
+  s_cf81f22f71dfa9::t_74b9f896fa4ca0 41-44,64
+src/catEngine3d.ts
+  s_cf81f22f71dfa9::t_697ae17ecb8851 1,555-556,855,1088,1107,1123,1162,1805-1884,2592,2613-2684,3094,3136-3138
+tests/agent-companion.test.mjs
+  s_cf81f22f71dfa9::t_ad4c83d5aea93e 213,215,218,230,237,242,258,260-268,270-292
+  s_cf81f22f71dfa9::t_22d331a433cb26 22,46,254-257,259,269
+  s_cf81f22f71dfa9::t_bb42867615b739 212,214,216-217,219-229,231-236,238-241,243-253,293
+  s_cf81f22f71dfa9::t_696656a2749a58 135-137
+index.html
+  s_cf81f22f71dfa9::t_2239baa000dba4 11
+src/catSwitch.ts
+  s_cf81f22f71dfa9::t_74b9f896fa4ca0 50,77
+  s_cf81f22f71dfa9::t_f5421801838a4e 20
+  s_cf81f22f71dfa9::t_2239baa000dba4 1-19,21-49,51-76,78-80
+package-lock.json
+  s_cf81f22f71dfa9::t_362b153e207459 3,9
+src-tauri/Cargo.lock
+  s_cf81f22f71dfa9::t_8eedfef110fdab 1793
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "5d9821e2f05a355ea180ab54e7ef343dce5fb9dc",
+  "prompts": {},
+  "sessions": {
+    "s_cf81f22f71dfa9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a216dd-1586-7912-a029-67b51b18cd63",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "裕琦 <qiuxiaopeng.qxp@antgroup.com>"
+    }
+  }
+}
