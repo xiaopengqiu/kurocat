@@ -454,6 +454,7 @@ fn get_agent_hooks_config(state: State<'_, AppState>) -> String {
                 "PreToolUse": [{ "matcher": "*", "hooks": [{ "type": "command", "command": codex_cmd, "timeout": 3 }] }],
                 "PostToolUse": [{ "matcher": "Bash", "hooks": [{ "type": "command", "command": codex_cmd, "timeout": 3 }] }],
                 "PermissionRequest": [{ "hooks": [{ "type": "command", "command": codex_cmd, "timeout": 3 }] }],
+                "Interrupt": [{ "hooks": [{ "type": "command", "command": codex_cmd, "timeout": 1 }] }],
                 "Stop": [{ "hooks": [{ "type": "command", "command": codex_cmd, "timeout": 3 }] }]
             }
         },

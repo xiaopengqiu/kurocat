@@ -25,7 +25,7 @@ export interface AgentCompanionEvent {
   sound?: boolean;
   ttlMs?: number;
   ts?: number;
-  turn?: { sessionId?: string; start?: boolean; subagent?: boolean };
+  turn?: { sessionId?: string; turnId?: string; start?: boolean; subagent?: boolean; interrupted?: boolean };
 }
 
 export interface AgentCompanionTarget {
@@ -51,8 +51,8 @@ const CODING_VKS: readonly number[] = [
 
 const CAPTIONS = {
   command: [
-    '命令执行中', '这步在跑', '本猫在努力', '活力全开', '爪子没闲着',
-    '正在加把劲', '本猫忙着呢', '认真跑着呢', '我在干活', '本猫专注中',
+    '命令执行中', '这步在跑', '正在执行命令', '正在处理这一步',
+    '本猫正在跑命令', '命令在跑，火力全开ing',
   ],
   tool: ['这步没跑通', '执行遇到点问题', '这条指令卡住了'],
   task: ['这轮卡住了', '任务在这里中断', '这次没跑完'],
@@ -66,8 +66,9 @@ const COMPLETION_DEDUP_MS = 6_500;
 const MAX_TURN_AGE_MS = 6 * 60 * 60 * 1000;
 const COMMAND_ELAPSED_START_MS = 15_000;
 const COMMAND_ELAPSED_STEP_MS = 5_000;
+const TRAILING_CAPTION_PUNCTUATION = /[\s。.…．!！?？，,]+$/u;
 
-type TurnTiming = { stage: 'working' | 'done'; at: number };
+type TurnTiming = { id?: string; stage: 'working' | 'done'; at: number };
 
 type CaptionKind = keyof typeof CAPTIONS;
 type RunningCommand = {
@@ -82,10 +83,8 @@ type RecentError = { kind: 'tool' | 'task'; at: number; tool?: string; text?: st
 
 function shortCommandCaption(text: string | undefined, limit: number): string {
   if (typeof text !== 'string') return '';
-  const clean = text.replace(/\s+/g, ' ').trim().replace(/[。.…\s]+$/u, '');
-  const chars = Array.from(clean);
-  if (chars.length <= limit) return clean;
-  return chars.slice(0, limit - 1).join('').replace(/[。.…\s]+$/u, '') + '…';
+  const clean = text.replace(/\s+/g, ' ').trimStart().replace(TRAILING_CAPTION_PUNCTUATION, '');
+  return Array.from(clean).slice(0, limit).join('');
 }
 
 export interface AgentCompanionOptions {
@@ -116,6 +115,8 @@ export class AgentCompanionController {
   private readonly recentErrors = new Map<string, RecentError>();
   private readonly lastCaption: Partial<Record<CaptionKind, string>> = {};
   private readonly turnTimings = new Map<string, TurnTiming>();
+  private readonly interruptedTurns = new Map<string, number>();
+  private visibleTurn: { scope: string; id?: string } | null = null;
   private completionTarget: AgentCompanionTarget | null = null;
   private runningCommand: RunningCommand | null = null;
   private recoveryBubble: { source: string; text: string; until: number } | null = null;
@@ -156,7 +157,45 @@ export class AgentCompanionController {
     let status = (ev.status || 'idle').toLowerCase() as AgentStatusKind;
     const source = ev.source?.trim().toLowerCase() || 'ai';
     const sourceKey = JSON.stringify([source, ev.turn?.sessionId]);
+    const turnId = ev.turn?.turnId;
     const commandKey = ev.command?.id ? JSON.stringify([sourceKey, ev.command.id]) : null;
+    if (ev.kind === 'status') {
+      for (const [key, at] of this.interruptedTurns) {
+        if (now - at > RECOVERY_WINDOW_MS) this.interruptedTurns.delete(key);
+      }
+      const anonymousTurnKey = JSON.stringify([sourceKey]);
+      const turnKey = turnId ? JSON.stringify([sourceKey, turnId]) : anonymousTurnKey;
+      if (ev.turn?.interrupted) {
+        if (ev.turn.subagent) return;
+        const timing = this.turnTimings.get(sourceKey);
+        const visible = this.visibleTurn?.scope === sourceKey ? this.visibleTurn : null;
+        const currentTurnId = visible?.id ?? timing?.id;
+        const differentTurn = turnId && currentTurnId && turnId !== currentTurnId;
+        if (ev.command?.phase === 'finish') {
+          if (this.runningCommand?.scope !== sourceKey || this.runningCommand.key !== commandKey) return;
+        } else {
+          if (turnId) this.interruptedTurns.set(turnKey, now);
+          if (!differentTurn) {
+            if (ev.turn.sessionId || turnId) this.interruptedTurns.set(anonymousTurnKey, now);
+            this.turnTimings.delete(sourceKey);
+            this.recentErrors.delete(sourceKey);
+          }
+        }
+        if (!visible || differentTurn) return;
+        this.clearTtlTimer();
+        this.runningCommand = null;
+        this.recoveryBubble = null;
+        this.activeStatus = 'idle';
+        this.stopAutoTyping();
+        this.clearCompletion();
+        this.hideBubble();
+        return;
+      }
+      if (turnId && this.interruptedTurns.has(turnKey)) return;
+      // Some completion notifications identify the session but omit the turn ID.
+      if (ev.turn?.start || turnId) this.interruptedTurns.delete(anonymousTurnKey);
+      if (this.interruptedTurns.has(anonymousTurnKey)) return;
+    }
     const finishingCommand = ev.kind === 'status' && status === 'working' && ev.command?.phase === 'finish';
     if (finishingCommand) {
       if (commandKey === null || this.runningCommand?.key !== commandKey) return;
@@ -187,6 +226,7 @@ export class AgentCompanionController {
         now - previousError.at < ERROR_DEDUP_MS) return;
 
     this.clearTtlTimer();
+    this.visibleTurn = ev.kind === 'status' ? { scope: sourceKey, id: turnId ?? turn?.id } : null;
     if (status !== 'waiting' || this.runningCommand?.scope !== sourceKey) this.runningCommand = null;
     if (ev.kind !== 'bubble') this.clearCompletion();
     if (ev.kind !== 'status' || status !== 'working' || this.recoveryBubble?.source !== sourceKey) {
@@ -224,7 +264,7 @@ export class AgentCompanionController {
 
     this.activeStatus = status;
     if (ev.turn?.start && (status === 'working' || status === 'thinking')) {
-      this.turnTimings.set(sourceKey, { stage: 'working', at: now });
+      this.turnTimings.set(sourceKey, { id: turnId, stage: 'working', at: now });
     }
 
     switch (status) {
@@ -308,7 +348,7 @@ export class AgentCompanionController {
       case 'done': {
         const elapsed = turn?.stage === 'working' ? now - turn.at : 0;
         const tired = is3d && elapsed >= LONG_TASK_MS && elapsed <= MAX_TURN_AGE_MS;
-        this.turnTimings.set(sourceKey, { stage: 'done', at: now });
+        this.turnTimings.set(sourceKey, { id: turnId ?? turn?.id, stage: 'done', at: now });
         this.recentErrors.delete(sourceKey);
         this.stopAutoTyping();
         let invited = false;
@@ -367,10 +407,10 @@ export class AgentCompanionController {
     const compactTime = seconds < 100 ? `${seconds}秒` : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
     const suffix = elapsed >= COMMAND_ELAPSED_START_MS ? (compact ? ` ${compactTime}` : ` · ${seconds} 秒`) : '';
     const source = width >= 300 && Array.from(command.source ?? '').length < 12 ? command.source : undefined;
-    const availableCharacters = compact ? (width - 50) / 10 : (width - (source ? 174 : 98)) / 12;
-    const limit = Math.max(5, Math.min(18, Math.floor(availableCharacters)));
+    const availableCharacters = compact ? (width - 60) / 10 : (width - (source ? 174 : 98)) / 12;
+    const limit = Math.max(4, Math.min(18, Math.floor(availableCharacters)));
     const caption = shortCommandCaption(command.caption, limit);
-    this.showBubble(source, caption + suffix, 'working', compact);
+    this.showBubble(source, caption, 'working', compact, suffix);
     const next = elapsed < COMMAND_ELAPSED_START_MS ? COMMAND_ELAPSED_START_MS - elapsed
       : COMMAND_ELAPSED_STEP_MS - elapsed % COMMAND_ELAPSED_STEP_MS;
     if (next < remaining) {
@@ -516,6 +556,7 @@ export class AgentCompanionController {
     text: string,
     tone: 'working' | 'thinking' | 'waiting' | 'done' | 'error' | 'tool-error' | 'info',
     omitIcon = false,
+    suffix = '',
   ): void {
     const el = this.bubbleEl;
     if (!el) return;
@@ -533,11 +574,13 @@ export class AgentCompanionController {
                 ? '💢'
                 : tone === 'tool-error' ? '🛠️' : '🐾';
     el.dataset.tone = tone;
-    el.textContent = `${omitIcon ? '' : icon + ' '}${prefix}${text}`;
+    const caption = tone === 'working' ? text.replace(TRAILING_CAPTION_PUNCTUATION, '') + '…' : text;
+    el.textContent = `${omitIcon ? '' : icon + ' '}${prefix}${caption}${suffix}`;
     showPetNotification(el);
   }
 
   private hideBubble(): void {
+    this.visibleTurn = null;
     if (!this.bubbleEl) return;
     this.bubbleEl.classList.add('hidden');
   }
@@ -572,6 +615,7 @@ export class AgentCompanionController {
   public dispose(): void {
     this.recentErrors.clear();
     this.turnTimings.clear();
+    this.interruptedTurns.clear();
     this.runningCommand = null;
     this.clearCompletion();
     this.recoveryBubble = null;

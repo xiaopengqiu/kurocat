@@ -108,9 +108,7 @@ jobs:
 
       - name: Sign, package and verify Universal macOS .dmg and .app.tar.gz
         env:
-          # Optional. Without these secrets the app is signed ad hoc and the release still succeeds,
-          # but users have to grant Accessibility / Input Monitoring again after every update.
-          # Create the certificate once with: scripts/macos-codesign.sh create-cert <dir outside the repo>
+          # Required for xiaopengqiu/kurocat tagged releases. Other builds may use ad hoc signing.
           MACOS_SIGNING_CERT_P12_BASE64: ${{ secrets.MACOS_SIGNING_CERT_P12_BASE64 }}
           MACOS_SIGNING_CERT_PASSWORD: ${{ secrets.MACOS_SIGNING_CERT_PASSWORD }}
         run: |
@@ -141,6 +139,13 @@ jobs:
           echo "=== Sign every architecture with a stable identity ==="
           scripts/macos-codesign.sh sign "$APP_PATH"
           REQUIREMENT="$(scripts/macos-codesign.sh requirement "$APP_PATH")"
+          if [[ "$GITHUB_REPOSITORY" == 'xiaopengqiu/kurocat' && "$GITHUB_REF" == refs/tags/v* ]]; then
+            EXPECTED_REQUIREMENT='identifier "com.kurocat.pet" and certificate leaf = H"7c9bc0dd261e04d8c85af9ce67201fea4fe92aac"'
+            if [[ "$REQUIREMENT" != "$EXPECTED_REQUIREMENT" ]]; then
+              echo '::error::The macOS app must keep the KuroCat release signing identity. Restore the original MACOS_SIGNING_CERT_P12_BASE64 and MACOS_SIGNING_CERT_PASSWORD secrets.'
+              exit 1
+            fi
+          fi
           mkdir -p dmg_staging
           cp -R "$APP_PATH" dmg_staging/
           ln -s /Applications dmg_staging/Applications

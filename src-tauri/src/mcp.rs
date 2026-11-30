@@ -75,15 +75,19 @@ pub enum CommandPhase {
     Finish,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentTurnContext {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn_id: Option<String>,
     #[serde(default)]
     pub start: bool,
     #[serde(default)]
     pub subagent: bool,
+    #[serde(default)]
+    pub interrupted: bool,
 }
 
 fn now_epoch_ms() -> u64 {
@@ -177,20 +181,24 @@ fn label_for_tool(tool_name: &str) -> (&'static str, bool) {
     }
 }
 
-fn command_activity(raw: &Value, hook: &str, label: &str) -> Option<CommandActivity> {
-    let shell_only = matches!(hook, "beforeshellexecution" | "aftershellexecution");
-    if !shell_only && label != "运行命令中…" {
-        return None;
-    }
-    let tool_call = raw.get("toolCall").or_else(|| raw.get("tool_call"));
-    let id = ["tool_use_id", "toolUseId", "tool_call_id", "toolCallId"]
+fn hook_tool_use_id(raw: &Value, tool_call: Option<&Value>) -> Option<String> {
+    ["tool_use_id", "toolUseId", "tool_call_id", "toolCallId"]
         .into_iter()
         .filter_map(|key| raw.get(key).and_then(Value::as_str))
         .chain(tool_call.and_then(|call| call.get("id")).and_then(Value::as_str))
         .find(|id| !id.is_empty() && id.len() <= 128 && id.bytes().all(|b| {
             b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b':' | b'.')
         }))
-        .map(str::to_owned);
+        .map(str::to_owned)
+}
+
+fn command_activity(raw: &Value, hook: &str, label: &str) -> Option<CommandActivity> {
+    let shell_only = matches!(hook, "beforeshellexecution" | "aftershellexecution");
+    if !shell_only && label != "运行命令中…" {
+        return None;
+    }
+    let tool_call = raw.get("toolCall").or_else(|| raw.get("tool_call"));
+    let id = hook_tool_use_id(raw, tool_call);
     match hook {
         "pretooluse" | "beforeshellexecution" => {
             let inputs = [
@@ -295,10 +303,15 @@ pub fn parse_hook_payload(
         .into_iter()
         .filter_map(|key| raw.get(key).and_then(Value::as_str))
         .find_map(|id| clean_short_text(id, 128));
+    let turn_id = ["turnId", "turn_id", "turn-id"]
+        .into_iter()
+        .filter_map(|key| raw.get(key).and_then(Value::as_str))
+        .find_map(|id| clean_short_text(id, 128));
     let start = matches!(hook_event.as_str(), "preinvocation" | "userpromptsubmit" | "beforesubmitprompt");
     let subagent = matches!(hook_event.as_str(), "subagentstart" | "subagentstop");
-    if event.kind == "status" && (session_id.is_some() || start || subagent) {
-        event.turn = Some(AgentTurnContext { session_id, start, subagent });
+    let interrupted = event.turn.as_ref().is_some_and(|turn| turn.interrupted);
+    if event.kind == "status" && (session_id.is_some() || turn_id.is_some() || start || subagent || interrupted) {
+        event.turn = Some(AgentTurnContext { session_id, turn_id, start, subagent, interrupted });
     }
     Some(event)
 }
@@ -312,6 +325,39 @@ fn normalize_hook_payload(
 ) -> Option<AgentCompanionEvent> {
     let ts = now_epoch_ms();
     let source = detect_hook_source(raw, source_hint);
+    let term_reason = raw
+        .get("terminationReason")
+        .or_else(|| raw.get("termination_reason"))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
+    let tool_interrupted = matches!(hook_event, "posttooluse" | "posttoolusefailure")
+        && ["is_interrupt", "isInterrupt"].iter().any(|key| raw.get(*key).and_then(Value::as_bool) == Some(true));
+    let turn_interrupted = hook_event == "interrupt"
+        || (matches!(hook_event, "stop" | "subagentstop")
+            && ["USER_CANCELED", "USER_CANCELLED"].iter().any(|reason| term_reason.eq_ignore_ascii_case(reason)));
+    if turn_interrupted || tool_interrupted {
+        return Some(AgentCompanionEvent {
+            kind: "status".to_string(),
+            status: Some("idle".to_string()),
+            action: None,
+            source: Some(source),
+            text_is_default: None,
+            error_kind: None,
+            text: None,
+            tool: None,
+            auto_type: Some(false),
+            sound: Some(false),
+            ttl_ms: Some(1_000),
+            command: tool_interrupted.then(|| CommandActivity {
+                phase: CommandPhase::Finish,
+                id: hook_tool_use_id(raw, raw.get("toolCall").or_else(|| raw.get("tool_call"))),
+                display_title: None,
+            }),
+            turn: Some(AgentTurnContext { interrupted: true, ..Default::default() }),
+            ts,
+        });
+    }
     let override_text = text_hint
         .or_else(|| raw.get("text").and_then(|v| v.as_str()))
         .or_else(|| raw.get("message").and_then(|v| v.as_str()))
@@ -445,13 +491,6 @@ fn normalize_hook_payload(
         .and_then(|v| v.as_str())
         .unwrap_or("")
         .trim();
-    let term_reason = raw
-        .get("terminationReason")
-        .or_else(|| raw.get("termination_reason"))
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .trim();
-
     let (generic_label, auto_type) = if matches!(hook_event, "beforeshellexecution" | "aftershellexecution") {
         ("运行命令中…", true)
     } else {
@@ -585,24 +624,6 @@ fn normalize_hook_payload(
             ts,
         }),
         "stop" | "subagentstop" => {
-            if term_reason.eq_ignore_ascii_case("USER_CANCELED") {
-                return Some(AgentCompanionEvent {
-                    kind: "status".to_string(),
-                    status: Some("idle".to_string()),
-                    action: None,
-                    source: Some(source),
-                    text_is_default: None,
-                    error_kind: None,
-                    text: None,
-                    tool: None,
-                    auto_type: Some(false),
-                    sound: Some(false),
-                    ttl_ms: Some(1_000),
-                    command: None,
-                    turn: None,
-                    ts,
-                });
-            }
             if term_reason.eq_ignore_ascii_case("ERROR") || !err_str.is_empty() {
                 return Some(AgentCompanionEvent {
                     kind: "status".to_string(),
@@ -1787,6 +1808,32 @@ mod tests {
                 "tool_input":input}), Some("Unfamiliar"), None, None).unwrap();
             assert_eq!(event.text.as_deref(), Some("运行命令中…"));
             assert_eq!(event.command, None);
+        }
+    }
+
+    #[test]
+    fn normalizes_interrupts_as_silent_idle_with_identity() {
+        let fixtures = [
+            json!({"hook_event_name":"Interrupt","session_id":"s","turn_id":"turn-1"}),
+            json!({"hookEventName":"Stop","terminationReason":"USER_CANCELLED","sessionId":"s","turnId":"turn-1"}),
+            json!({"hook_event_name":"PostToolUseFailure","is_interrupt":true,
+                "tool_name":"Bash","tool_use_id":"cmd-1","session_id":"s","turn_id":"turn-1"}),
+        ];
+        for (index, raw) in fixtures.into_iter().enumerate() {
+            let event = parse_hook_payload(&raw, Some("Codex"), None, None).unwrap();
+            assert_eq!(event.status.as_deref(), Some("idle"));
+            assert_eq!(event.auto_type, Some(false));
+            assert_eq!(event.sound, Some(false));
+            assert!(event.text.is_none());
+            let turn = event.turn.unwrap();
+            assert!(turn.interrupted);
+            assert_eq!(turn.session_id.as_deref(), Some("s"));
+            assert_eq!(turn.turn_id.as_deref(), Some("turn-1"));
+            if index == 2 {
+                assert_eq!(event.command.unwrap().id.as_deref(), Some("cmd-1"));
+            } else {
+                assert!(event.command.is_none());
+            }
         }
     }
 

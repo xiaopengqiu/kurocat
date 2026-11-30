@@ -98,7 +98,7 @@ test('custom wording takes priority and the next distinct working event is ordin
   event('error', { errorKind: 'tool', text: '构建失败，等待日志' });
   assert.match(bubble.textContent, /构建失败，等待日志$/);
   event('working', { text: '重新检查依赖' });
-  assert.match(bubble.textContent, /重新检查依赖$/);
+  assert.match(bubble.textContent, /重新检查依赖…$/);
   event('working', { text: '读取文件中…', textIsDefault: true });
   assert.match(bubble.textContent, /读取文件中…$/);
 });
@@ -111,7 +111,7 @@ test('a recovery caption returns to the current working message on its own', t =
   const recovery = [...timers.values()].find(({ ms }) => ms <= 3500);
   assert.ok(recovery);
   recovery.cb();
-  assert.match(bubble.textContent, /正在运行测试$/);
+  assert.match(bubble.textContent, /正在运行测试…$/);
 });
 
 test('another source working and a completed task do not imply recovery', t => {
@@ -215,7 +215,7 @@ test('an arbitrary command holds one short caption and adds its real elapsed tim
   const command = { id: 'internal-1', phase: 'start' };
   event('working', { command, text: '运行命令中…', textIsDefault: true });
   const caption = bubble.textContent;
-  assert.match(caption, /命令执行中$/);
+  assert.match(caption, /命令执行中…$/);
   const elapsed = [...timers.values()].find(timer => timer.ms === 15_000);
   assert.ok(elapsed);
   advance(15_000);
@@ -258,26 +258,26 @@ test('a very small pet window leaves room for the action and elapsed time', t =>
   event('working', { command: { id: 'opaque', phase: 'start' } });
   advance(25_000);
   [...timers.values()].find(timer => timer.ms === 15_000).cb();
-  assert.equal(bubble.textContent, '命令执行中 25秒');
+  assert.equal(bubble.textContent, '命令执行… 25秒');
 });
 
 test('a client display title takes priority and still gets a timer', t => {
   const { bubble, event, timers, advance } = companion(t);
   event('working', { command: { id: 'preview-job', phase: 'start', displayTitle: '生成预览' } });
-  assert.match(bubble.textContent, /生成预览$/);
+  assert.match(bubble.textContent, /生成预览…$/);
   advance(15_000);
   [...timers.values()].find(timer => timer.ms === 15_000).cb();
-  assert.match(bubble.textContent, /生成预览 · 15 秒$/);
+  assert.match(bubble.textContent, /生成预览… · 15 秒$/);
 });
 
 test('new commands can pick different playful captions without changing on repeated events', t => {
   const { bubble, event } = companion(t);
   event('working', { command: { id: 'first', phase: 'start' } });
-  assert.match(bubble.textContent, /命令执行中$/);
+  assert.match(bubble.textContent, /命令执行中…$/);
   event('working', { command: { id: 'second', phase: 'start' } });
-  assert.match(bubble.textContent, /这步在跑$/);
+  assert.match(bubble.textContent, /这步在跑…$/);
   event('working', { command: { id: 'second', phase: 'start' } });
-  assert.match(bubble.textContent, /这步在跑$/);
+  assert.match(bubble.textContent, /这步在跑…$/);
 });
 
 test('completion copy avoids sentence punctuation ahead of narrow-window truncation', t => {
@@ -303,4 +303,60 @@ test('a silent angry action clears the last activity bubble and stops typing', t
   assert.equal(bubble.classList.contains('hidden'), true);
   assert.equal(timers.size, 0);
   assert.deepEqual(reactions, ['angry']);
+});
+
+test('working captions receive exactly one ellipsis before any elapsed time', t => {
+  const { event, bubble } = companion(t);
+  event('working', { text: '正在检查。...' });
+  assert.match(bubble.textContent, /正在检查…$/);
+  event('working', { text: '运行命令中…', textIsDefault: true });
+  assert.match(bubble.textContent, /运行命令中…$/);
+});
+
+test('interrupting a turn clears its running timer and ignores late events until the next turn', t => {
+  const { event, bubble, timers, advance, controller, reactions } = companion(t, { is3d: true });
+  const turn = { sessionId: 'session', turnId: 'original' };
+  const command = { id: 'slow', phase: 'start' };
+  event('thinking', { turn: { ...turn, start: true } });
+  event('working', { turn, command, autoType: true });
+  const tick = [...timers.entries()].find(([, timer]) => timer.ms === 15_000);
+  assert.ok(tick);
+  advance(15_000);
+  timers.delete(tick[0]);
+  tick[1].cb();
+  const scheduled = [...timers.values()].find(timer => timer.ms === 5_000);
+  assert.ok(scheduled);
+  assert.match(bubble.textContent, /15 秒$/);
+  event('idle', { turn: { ...turn, interrupted: true } });
+  assert.equal(controller.getStatus(), 'idle');
+  assert.equal(timers.size, 0);
+  assert.ok(bubble.classList.has('hidden'));
+  advance(5_000);
+  scheduled.cb();
+  event('working', { turn, command: { phase: 'finish', id: 'slow' } });
+  event('done', { turn: { sessionId: 'session' } });
+  event('working', { turn, command });
+  assert.ok(bubble.classList.has('hidden'));
+  assert.ok(!reactions.includes('happy'));
+  const nextTurn = { sessionId: 'session', turnId: 'new' };
+  event('thinking', { turn: { ...nextTurn, start: true } });
+  event('working', { turn: nextTurn, command: { phase: 'start', id: 'new-command' } });
+  event('idle', { turn: { ...turn, interrupted: true } });
+  assert.equal(controller.getStatus(), 'working');
+  assert.ok(!bubble.classList.has('hidden'));
+});
+
+test('interrupting another session or tool does not clear the foreground command', t => {
+  const { event, bubble, controller } = companion(t);
+  event('working', { turn: { sessionId: 'foreground', turnId: 'new' }, command: { phase: 'start', id: 'current' } });
+  const caption = bubble.textContent;
+  event('idle', { turn: { sessionId: 'background', turnId: 'old', interrupted: true } });
+  event('idle', { turn: { sessionId: 'foreground', turnId: 'new', interrupted: true }, command: { phase: 'finish', id: 'other' } });
+  assert.equal(controller.getStatus(), 'working');
+  assert.equal(bubble.textContent, caption);
+  event('idle', { turn: { sessionId: 'foreground', turnId: 'new', interrupted: true }, command: { phase: 'finish', id: 'current' } });
+  assert.equal(controller.getStatus(), 'idle');
+  assert.ok(bubble.classList.has('hidden'));
+  event('working', { turn: { sessionId: 'foreground', turnId: 'new' }, command: { phase: 'start', id: 'retry' } });
+  assert.equal(controller.getStatus(), 'working');
 });
