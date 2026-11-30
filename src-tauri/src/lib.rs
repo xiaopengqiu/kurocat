@@ -452,6 +452,7 @@ fn get_agent_hooks_config(state: State<'_, AppState>) -> String {
             "hooks": {
                 "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": codex_cmd, "timeout": 3 }] }],
                 "PreToolUse": [{ "matcher": "*", "hooks": [{ "type": "command", "command": codex_cmd, "timeout": 3 }] }],
+                "PostToolUse": [{ "matcher": "Bash", "hooks": [{ "type": "command", "command": codex_cmd, "timeout": 3 }] }],
                 "PermissionRequest": [{ "hooks": [{ "type": "command", "command": codex_cmd, "timeout": 3 }] }],
                 "Stop": [{ "hooks": [{ "type": "command", "command": codex_cmd, "timeout": 3 }] }]
             }
@@ -464,6 +465,7 @@ fn get_agent_hooks_config(state: State<'_, AppState>) -> String {
             "hooks": {
                 "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": qwen_cmd, "timeout": 3 }] }],
                 "PreToolUse": [{ "matcher": "*", "hooks": [{ "type": "command", "command": qwen_cmd, "timeout": 3 }] }],
+                "PostToolUse": [{ "matcher": "run_shell_command|Bash", "hooks": [{ "type": "command", "command": qwen_cmd, "timeout": 3 }] }],
                 "PostToolUseFailure": [{ "matcher": "*", "hooks": [{ "type": "command", "command": qwen_cmd, "timeout": 3 }] }],
                 "PermissionRequest": [{ "hooks": [{ "type": "command", "command": qwen_cmd, "timeout": 3 }] }],
                 "Stop": [{ "hooks": [{ "type": "command", "command": qwen_cmd, "timeout": 3 }] }]
@@ -481,6 +483,7 @@ fn get_agent_hooks_config(state: State<'_, AppState>) -> String {
             "hooks": {
                 "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": claude_cmd, "timeout": 3 }] }],
                 "PreToolUse": [{ "matcher": "*", "hooks": [{ "type": "command", "command": claude_cmd, "timeout": 3 }] }],
+                "PostToolUse": [{ "matcher": "Bash", "hooks": [{ "type": "command", "command": claude_cmd, "timeout": 3 }] }],
                 "PostToolUseFailure": [{ "matcher": "*", "hooks": [{ "type": "command", "command": claude_cmd, "timeout": 3 }] }],
                 "PermissionRequest": [{ "hooks": [{ "type": "command", "command": claude_cmd, "timeout": 3 }] }],
                 "Stop": [{ "hooks": [{ "type": "command", "command": claude_cmd, "timeout": 3 }] }]
@@ -528,7 +531,12 @@ fn get_agent_hooks_config(state: State<'_, AppState>) -> String {
 }
 
 #[tauri::command]
-fn update_settings(app: AppHandle, state: State<'_, AppState>, mut patch: AppSettings) -> AppSettings {
+fn update_settings(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    mut patch: AppSettings,
+    animate_cat_switch: Option<bool>,
+) -> AppSettings {
     patch.scale = patch.scale.clamp(0.20, 1.50);
     let clean_breed = sanitize_cat_id(&patch.cat_breed);
     patch.cat_breed = if cat_exists(&clean_breed) {
@@ -613,7 +621,14 @@ fn update_settings(app: AppHandle, state: State<'_, AppState>, mut patch: AppSet
         *s = patch.clone();
         save_settings(&s);
     }
-    let _ = app.emit("kuro-settings", patch.clone());
+    if animate_cat_switch == Some(true) {
+        if let Ok(mut payload) = serde_json::to_value(&patch) {
+            payload["animateCatSwitch"] = serde_json::Value::Bool(true);
+            let _ = app.emit("kuro-settings", payload);
+        }
+    } else {
+        let _ = app.emit("kuro-settings", patch.clone());
+    }
     if patch.language != prev_language {
         tray::refresh_tray_language(&app);
     }

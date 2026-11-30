@@ -96,7 +96,7 @@ let settings: AppSettings = {
 let catList: CatSkinConfig[] = [...DEFAULT_BUILTIN_CATS];
 let resolvedBackendLocale: string | null = null;
 let sliderDragging = false;
-let currentAppVersion = '5.1.6';
+let currentAppVersion = '5.1.7';
 let cachedUpdateInfo: UpdateInfo | null = null;
 let updateBusy = false;
 let installLabel: string | null = null;
@@ -326,7 +326,10 @@ async function applySettingsPatch(patch: Partial<AppSettings>): Promise<void> {
   settings = { ...settings, ...patch };
   syncUI();
   try {
-    const updated = await invoke<AppSettings>('update_settings', { patch: settings });
+    const updated = await invoke<AppSettings>('update_settings', {
+      patch: settings,
+      animateCatSwitch: patch.catBreed !== undefined,
+    });
     if (seq !== settingsPatchSeq) return;
     settings = updated;
     syncUI();

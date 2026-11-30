@@ -1,5 +1,6 @@
 import './style.css';
 import { showPetNotification } from './petNotifications';
+import { CAT_SWITCH_MS, CatSwitchAnimation } from './catSwitch';
 import { bindIdleControls, syncIdleControls } from './idlePreferences';
 import { idleDelaySeconds, isPetTap, type PawSide } from './petInteraction';
 import { invoke } from '@tauri-apps/api/core';
@@ -121,7 +122,7 @@ function saveDismissedVersion(version: string): void {
   }
 }
 
-let appVersion = '5.1.6';
+let appVersion = '5.1.7';
 let latestUpdateInfo: UpdateInfo | null = null;
 let updateBusy = false;
 let installProgress: UpdateProgressEvent | null = null;
@@ -172,6 +173,8 @@ let canvas3dMouseDownListener: ((e: MouseEvent) => void) | null = null;
 let canvas3dContextMenuListener: ((e: MouseEvent) => void) | null = null;
 let canvas3dDirty = false;
 let settingsPatchSeq = 0;
+let lastManualCatSwitchAt = -Infinity;
+const catSwitch = new CatSwitchAnimation(document.getElementById('cat-switch-stage')!);
 const menuEl = document.getElementById('context-menu') as HTMLDivElement;
 const breedPillsEl = document.getElementById('breed-pills') as HTMLDivElement;
 const scaleSliderEl = document.getElementById('scale-slider') as HTMLInputElement;
@@ -214,7 +217,10 @@ const agentCompanion = new AgentCompanionController({
   allowHighFive: () => !settings.clickThroughLocked && !tailPickerOpen,
 });
 
-window.addEventListener('resize', () => engine3d?.resize());
+window.addEventListener('resize', () => {
+  catSwitch.cancel();
+  engine3d?.resize();
+});
 
 function bindCanvas3dListeners(el: HTMLCanvasElement): void {
   if (canvas3dMouseDownListener) {
@@ -226,6 +232,7 @@ function bindCanvas3dListeners(el: HTMLCanvasElement): void {
   el.addEventListener('webglcontextlost', (ev) => {
     ev.preventDefault();
     if (el !== canvas3d) return;
+    catSwitch.cancel();
     canvas3dDirty = true;
     if (engine3d) {
       const dead = engine3d;
@@ -670,6 +677,7 @@ async function openTailPicker(): Promise<void> {
   if (tailPickerOpen || tailPickerLoading) return;
   tailPickerLoading = true;
   try {
+    catSwitch.cancel();
     settings = await invoke<AppSettings>('get_settings');
     tailPickerSelection = new Set(settings.tailKeyIds ?? DEFAULT_TAIL_KEY_IDS);
     tailPickerStatusOverride = null;
@@ -768,6 +776,10 @@ async function confirmTailPicker(): Promise<void> {
 }
 
 async function applySettingsPatch(patch: Partial<AppSettings>): Promise<void> {
+  if (patch.catBreed !== undefined) {
+    await invoke('update_settings', { patch: { ...settings, ...patch }, animateCatSwitch: true });
+    return;
+  }
   if (patch.renderMode === '3d') {
     webgl3dUnavailable = false;
   }
@@ -1179,15 +1191,51 @@ async function bootstrap(): Promise<void> {
     });
   }
 
-  await listen<AppSettings>('kuro-settings', (ev) => {
+  await listen<AppSettings & { animateCatSwitch?: boolean }>('kuro-settings', (ev) => {
+    const { animateCatSwitch, ...nextSettings } = ev.payload;
     const prevLock = lastKnownLockState;
     const prevRenderMode = settings.renderMode;
-    settings = ev.payload;
+    const changedBreed = settings.catBreed !== nextSettings.catBreed;
+    const changedView = prevRenderMode !== nextSettings.renderMode;
+    const target = active3d && engine3d ? engine3d : engine;
+    let oldCat: HTMLCanvasElement | null = null;
+    let angryCat: HTMLCanvasElement | null = null;
+    if (changedBreed || changedView) catSwitch.cancel();
+    if (changedBreed && animateCatSwitch) {
+      const now = performance.now();
+      const repeated = now - lastManualCatSwitchAt < CAT_SWITCH_MS;
+      lastManualCatSwitchAt = now;
+      if (!repeated && !changedView && !privacyActive && !tailPickerOpen && !isWin7Ulw &&
+          settings.catBreed !== 'dafeiyu' && nextSettings.catBreed !== 'dafeiyu' &&
+          !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        try {
+          oldCat = target.captureSwitchFrame('rest');
+          if (oldCat) angryCat = target.captureSwitchFrame('angry');
+        } catch (error) {
+          console.warn('Could not capture the outgoing cat:', error);
+        }
+      }
+    }
+    settings = nextSettings;
     if (prevRenderMode === '2d' && settings.renderMode !== '2d') {
       webgl3dUnavailable = false;
     }
     lastKnownLockState = settings.clickThroughLocked;
     syncMenuUI();
+    if (oldCat && angryCat && target === (active3d && engine3d ? engine3d : engine)) {
+      try {
+        const newCat = target.captureSwitchFrame('reach');
+        if (newCat) {
+          target.triggerWakeDemo();
+          target.setSwitchDeskOnly(true);
+          catSwitch.play(oldCat, angryCat, newCat, active3d, () => target.setSwitchDeskOnly(false));
+        }
+      } catch (error) {
+        if (catSwitch.active) catSwitch.cancel();
+        else target.setSwitchDeskOnly(false);
+        console.warn('Could not animate the incoming cat:', error);
+      }
+    }
     if (prevLock !== null && prevLock !== settings.clickThroughLocked) {
       if (settings.clickThroughLocked) {
         showUpdateToast(formatLockedToastText(false), {
@@ -1349,6 +1397,7 @@ async function bootstrap(): Promise<void> {
 
   await listen<boolean>('kuro-privacy', (ev) => {
     privacyActive = Boolean(ev.payload);
+    if (privacyActive) catSwitch.cancel();
     engine.setPrivacyMode(privacyActive);
     engine3d?.setPrivacyMode(privacyActive);
     agentCompanion.setPrivacyMode(privacyActive);

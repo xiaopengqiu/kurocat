@@ -1,3 +1,4 @@
+import type { CatSwitchFrame } from './catSwitch';
 import * as THREE from 'three';
 import {
   resolveCatContour,
@@ -551,6 +552,8 @@ export class KuroCatEngine3D {
   private readonly furSystem = new FurShaderSystem();
 
   private readonly catRoot = new THREE.Group();
+  private readonly catLimbs = new THREE.Group();
+  private switchDeskOnly = false;
   private readonly homePos = new THREE.Vector3(0.02, 0, -0.02);
   private readonly capGeoStart = createCapGeometry(0);
   private readonly capGeoEnd = createCapGeometry(1);
@@ -849,7 +852,7 @@ export class KuroCatEngine3D {
     // 1) Original KuroCat Continuous One-Piece Mochi-Pear Silhouette (exact BODY_SLICES proportions!)
     this.catRoot.position.copy(this.homePos);
     this.catRoot.scale.setScalar(0.90);
-    this.scene.add(this.catRoot);
+    this.scene.add(this.catRoot, this.catLimbs);
 
     // Soft studio contact shadow underneath the plush sitting body
     const catShadow = new THREE.Mesh(
@@ -1082,7 +1085,7 @@ export class KuroCatEngine3D {
       'catmullrom',
       0.5,
     );
-    this.tailLimb = createCleanLimb(this.scene, {
+    this.tailLimb = createCleanLimb(this.catLimbs, {
       segments: 22,
       radial: 10,
       fill: this.furSystem.createMaterial('TAIL'),
@@ -1101,7 +1104,7 @@ export class KuroCatEngine3D {
     singleToeGeo.dispose();
 
     for (const s of [-1, 1] as const) {
-      const limb = createCleanLimb(this.scene, {
+      const limb = createCleanLimb(this.catLimbs, {
         segments: 16,
         radial: 10,
         fill: this.furSystem.createMaterial('ARM', s),
@@ -1117,7 +1120,7 @@ export class KuroCatEngine3D {
 
       const tuckArc = new THREE.Mesh();
       tuckArc.visible = false;
-      this.scene.add(paw);
+      this.catLimbs.add(paw);
       this.arms.push({
         s,
         limb,
@@ -1156,7 +1159,7 @@ export class KuroCatEngine3D {
     );
     this.angerSprite.renderOrder = 45;
     this.angerSprite.visible = false;
-    this.scene.add(this.angerSprite);
+    this.catLimbs.add(this.angerSprite);
 
     this.resize();
   }
@@ -1797,6 +1800,86 @@ export class KuroCatEngine3D {
     if (this.privacyMode) return;
     this.wake();
     this.petGesture.highFive(performance.now(), side);
+  }
+
+  public setSwitchDeskOnly(active: boolean): void {
+    this.switchDeskOnly = active;
+    this.catRoot.visible = !active;
+    this.catLimbs.visible = !active;
+    for (const fx of this.fxList) fx.sprite.visible = !active;
+    if (!this.isContextLost()) this.renderer.render(this.scene, this.camera);
+  }
+
+  public captureSwitchFrame(frame: CatSwitchFrame): HTMLCanvasElement | null {
+    if (this.isContextLost() || !this.canvas.width || !this.canvas.height) return null;
+    const snapshot = document.createElement('canvas');
+    snapshot.width = this.canvas.width;
+    snapshot.height = this.canvas.height;
+    const ctx = snapshot.getContext('2d');
+    if (!ctx) return null;
+
+    const hiddenObjects = [this.desk.deskGroup, ...this.popups.map((p) => p.sprite), ...this.fxList.map((fx) => fx.sprite)];
+    const wasVisible = hiddenObjects.map((object) => object.visible);
+    const eyeState = this.eyes.map((eye) => ({
+      mesh: eye.mesh.visible, closed: eye.closedArc.visible, squint: eye.squintSlit.visible,
+      cross: eye.mat.uniforms.uCross.value,
+    }));
+    const earTilts = this.ears.map((ear) => ear.group.rotation.z);
+    const angerVisible = this.angerSprite.visible;
+    const angerPosition = this.angerSprite.position.clone();
+    const angerScale = this.angerSprite.scale.clone();
+    const reachingPaw = frame === 'reach' ? this.arms.find((arm) => arm.s < 0) : undefined;
+    const tailPoints = frame === 'angry' ? this.tailCurve.points.map((point) => point.clone()) : null;
+    try {
+      for (const object of hiddenObjects) object.visible = false;
+      if (frame !== 'rest') {
+        const angry = frame === 'angry';
+        for (const eye of this.eyes) {
+          eye.mesh.visible = true;
+          eye.closedArc.visible = false;
+          eye.squintSlit.visible = false;
+          eye.mat.uniforms.uCross.value = angry ? 1 : 0;
+        }
+        for (const ear of this.ears) {
+          ear.group.rotation.z = -ear.s * (ear.tilt + (angry ? 0.61 : 0));
+        }
+        this.angerSprite.visible = angry;
+        if (angry) {
+          this.headMount.updateWorldMatrix(true, false);
+          this.angerSprite.position.set(-0.52, 0.44, 0.18).applyMatrix4(this.headMount.matrixWorld);
+          this.angerSprite.scale.setScalar(0.30);
+        }
+      }
+      if (tailPoints) {
+        bendTail(this.tailCurve.points, { elapsedMs: 255, durationMs: 980, strength: 0.95, direction: -1 });
+        this.drawTail();
+      }
+      if (reachingPaw) this.drawArm(reachingPaw, 0.49, 0, false);
+      this.renderer.render(this.scene, this.camera);
+      ctx.drawImage(this.canvas, 0, 0);
+      return snapshot;
+    } finally {
+      hiddenObjects.forEach((object, i) => { object.visible = wasVisible[i]; });
+      this.eyes.forEach((eye, i) => {
+        eye.mesh.visible = eyeState[i].mesh;
+        eye.closedArc.visible = eyeState[i].closed;
+        eye.squintSlit.visible = eyeState[i].squint;
+        eye.mat.uniforms.uCross.value = eyeState[i].cross;
+      });
+      this.ears.forEach((ear, i) => { ear.group.rotation.z = earTilts[i]; });
+      this.angerSprite.visible = angerVisible;
+      this.angerSprite.position.copy(angerPosition);
+      this.angerSprite.scale.copy(angerScale);
+      if (tailPoints) {
+        this.tailCurve.points.forEach((point, i) => point.copy(tailPoints[i]));
+        this.drawTail();
+      }
+      if (reachingPaw) {
+        const pose = this.petGesture.pose(this.lastFrameMs);
+        this.drawArm(reachingPaw, pose.highFive?.side === 'left' ? pose.highFive.amount : 0, pose.recovery, this.isMousing());
+      }
+      this.renderer.render(this.scene, this.camera);
+    }
   }
 
   public setFpsCap(cap: number): void {
@@ -2506,6 +2589,7 @@ export class KuroCatEngine3D {
     sprite.scale.set(size, size, 1);
     sprite.renderOrder = 44;
     this.scene.add(sprite);
+    sprite.visible = !this.switchDeskOnly;
     this.fxList.push({ sprite, kind, vel, t0: this.elapsed, dur, size, baseX: pos.x });
   }
 
@@ -2524,6 +2608,78 @@ export class KuroCatEngine3D {
         0.38,
       );
     }
+  }
+
+  private drawTail(): void {
+    const fluffyMul = this.tailFluffy ? 1.38 : 1.0;
+    this.tailLimb.update(
+      (u, out) => this.tailCurve.getPoint(u, out),
+      (u) => mix(0.068, 0.044, u) * fluffyMul * (1 - 0.12 * Math.sin(u * Math.PI)),
+    );
+  }
+
+  private drawArm(
+    arm: KuroCatEngine3D['arms'][number],
+    five: number,
+    recovery: number,
+    mousing: boolean,
+  ): void {
+    const pawTrack = arm.s < 0 ? this.paws.L : this.paws.R;
+    this.attachLocal(arm.shoulderLocal, arm.shoulder);
+    arm.hand.copy(pawTrack.pos);
+    if (recovery > 0) {
+      const key = arm.s < 0 ? 'f' : 'j';
+      const keyTop = this.desk.keyTopWorld(key, this.tmpV1);
+      keyTop.y += 0.11;
+      arm.hand.lerp(keyTop, recovery * 0.62);
+    }
+    if (five > 0) {
+      // Reach toward the viewer without affecting the keyboard or mouse tracking springs.
+      arm.hand.x = mix(arm.hand.x, this.homePos.x + arm.s * 0.48, five);
+      arm.hand.y = mix(arm.hand.y, 0.90, five);
+      arm.hand.z = mix(arm.hand.z, this.homePos.z + 0.98, five);
+    }
+
+    const tuck = pawTrack.tuckWeight * (1 - Math.max(five, recovery * 0.65));
+    const onMouse = arm.s < 0 && mousing;
+    const reach = arm.shoulder.distanceTo(arm.hand);
+    const lift = mix(0.24, 0.06, clamp((reach - 0.85) / 0.85, 0, 1)) * (1 - tuck * 0.65);
+
+    this.tmpArmOff.set(
+      arm.s * (onMouse ? 0.09 : 0.14 * (1 - tuck * 0.85)),
+      -0.06 + lift * 0.32,
+      mix(0.18, 0.02, tuck),
+    );
+    arm.c1.copy(arm.shoulder).lerp(arm.hand, 0.36).add(this.tmpArmOff);
+
+    this.tmpArmOff.set(
+      arm.s * (onMouse ? 0.05 : 0.05 * (1 - tuck)),
+      lift * 0.85,
+      mix(0.12, 0.02, tuck),
+    );
+    arm.c2.copy(arm.shoulder).lerp(arm.hand, 0.72).add(this.tmpArmOff);
+
+    arm.limb.update(
+      (u, out) => {
+        const m = 1 - u;
+        const m2 = m * m;
+        const u2 = u * u;
+        out.set(
+          m2 * m * arm.shoulder.x + 3 * m2 * u * arm.c1.x + 3 * m * u2 * arm.c2.x + u2 * u * arm.hand.x,
+          m2 * m * arm.shoulder.y + 3 * m2 * u * arm.c1.y + 3 * m * u2 * arm.c2.y + u2 * u * arm.hand.y,
+          m2 * m * arm.shoulder.z + 3 * m2 * u * arm.c1.z + 3 * m * u2 * arm.c2.z + u2 * u * arm.hand.z,
+        );
+      },
+      // Cute chubby plush kitten arms (matches approved 2D arm optimization — shorter & fuller!)
+      (u) => mix(0.118, 0.082, smoothstep(0.0, 0.88, u)) * mix(1.0, 0.76, tuck * (1 - u * 0.4)),
+    );
+
+    // Soft sculpted plush paw resting cleanly right behind top edge of keyboard when calm
+    const pawScale = mix(1.0, 0.94, tuck);
+    arm.paw.position.set(arm.hand.x, arm.hand.y - 0.010, arm.hand.z + 0.014);
+    arm.paw.scale.set(0.126 * pawScale, 0.080 * pawScale, 0.118 * pawScale);
+    arm.paw.rotation.x = five * 0.9;
+    arm.paw.rotation.y = Math.atan2(arm.hand.x - arm.c2.x, Math.max(0.1, arm.hand.z - arm.c2.z)) * 0.42;
   }
 
   private update(dt: number): void {
@@ -2935,11 +3091,7 @@ export class KuroCatEngine3D {
     const tailHoverTarget = this.tailTap.down ? 0 : 0.095;
     this.tailTap.hover += (tailHoverTarget - this.tailTap.hover) * approach(34, dt);
 
-    const fluffyMul = this.tailFluffy ? 1.38 : 1.0;
-    this.tailLimb.update(
-      (u, out) => this.tailCurve.getPoint(u, out),
-      (u) => mix(0.068, 0.044, u) * fluffyMul * (1 - 0.12 * Math.sin(u * Math.PI)),
-    );
+    this.drawTail();
 
     // 9) Sleek Unified KuroCat Arms + Cozy Tucked Idle Belly Paws!
     const updatePaw = (paw: PawTrack3D, isLeft: boolean) => {
@@ -2981,63 +3133,9 @@ export class KuroCatEngine3D {
     updatePaw(this.paws.R, false);
 
     for (const arm of this.arms) {
-      const pawTrack = arm.s < 0 ? this.paws.L : this.paws.R;
-      this.attachLocal(arm.shoulderLocal, arm.shoulder);
-      arm.hand.copy(pawTrack.pos);
-      if (petPose.recovery > 0) {
-        const key = arm.s < 0 ? 'f' : 'j';
-        const keyTop = this.desk.keyTopWorld(key, this.tmpV1);
-        keyTop.y += 0.11;
-        arm.hand.lerp(keyTop, petPose.recovery * 0.62);
-      }
-      const five = petPose.highFive?.side === (arm.s < 0 ? 'left' : 'right') ? fiveAmount : 0;
-      if (five > 0) {
-        // Reach toward the viewer without affecting the keyboard or mouse tracking springs.
-        arm.hand.x = mix(arm.hand.x, this.homePos.x + arm.s * 0.48, five);
-        arm.hand.y = mix(arm.hand.y, 0.90, five);
-        arm.hand.z = mix(arm.hand.z, this.homePos.z + 0.98, five);
-      }
-
-      const tuck = pawTrack.tuckWeight * (1 - Math.max(five, petPose.recovery * 0.65));
-      const onMouse = arm.s < 0 && mousing;
-      const reach = arm.shoulder.distanceTo(arm.hand);
-      const lift = mix(0.24, 0.06, clamp((reach - 0.85) / 0.85, 0, 1)) * (1 - tuck * 0.65);
-
-      this.tmpArmOff.set(
-        arm.s * (onMouse ? 0.09 : 0.14 * (1 - tuck * 0.85)),
-        -0.06 + lift * 0.32,
-        mix(0.18, 0.02, tuck),
-      );
-      arm.c1.copy(arm.shoulder).lerp(arm.hand, 0.36).add(this.tmpArmOff);
-
-      this.tmpArmOff.set(
-        arm.s * (onMouse ? 0.05 : 0.05 * (1 - tuck)),
-        lift * 0.85,
-        mix(0.12, 0.02, tuck),
-      );
-      arm.c2.copy(arm.shoulder).lerp(arm.hand, 0.72).add(this.tmpArmOff);
-
-      arm.limb.update(
-        (u, out) => {
-          const m = 1 - u;
-          const m2 = m * m;
-          const u2 = u * u;
-          out.set(
-            m2 * m * arm.shoulder.x + 3 * m2 * u * arm.c1.x + 3 * m * u2 * arm.c2.x + u2 * u * arm.hand.x,
-            m2 * m * arm.shoulder.y + 3 * m2 * u * arm.c1.y + 3 * m * u2 * arm.c2.y + u2 * u * arm.hand.y,
-            m2 * m * arm.shoulder.z + 3 * m2 * u * arm.c1.z + 3 * m * u2 * arm.c2.z + u2 * u * arm.hand.z,
-          );
-        },
-        // Cute chubby plush kitten arms (matches approved 2D arm optimization — shorter & fuller!)
-        (u) => mix(0.118, 0.082, smoothstep(0.0, 0.88, u)) * mix(1.0, 0.76, tuck * (1 - u * 0.4)),
-      );
-
-      // Soft sculpted plush paw resting cleanly right behind top edge of keyboard when calm
-      const pawScale = mix(1.0, 0.94, tuck);
-      arm.paw.position.set(arm.hand.x, arm.hand.y - 0.010, arm.hand.z + 0.014);
-      arm.paw.scale.set(0.126 * pawScale, 0.080 * pawScale, 0.118 * pawScale);
-      arm.paw.rotation.x = five * 0.9;
-      arm.paw.rotation.y = Math.atan2(arm.hand.x - arm.c2.x, Math.max(0.1, arm.hand.z - arm.c2.z)) * 0.42;
+      const side = arm.s < 0 ? 'left' : 'right';
+      const five = petPose.highFive?.side === side ? fiveAmount : 0;
+      this.drawArm(arm, five, petPose.recovery, mousing);
     }
 
     // 10) Floating Key Bubbles, Anger Mark 💢 & Sleep Zzz FX

@@ -20,6 +20,7 @@ export interface AgentCompanionEvent {
   textIsDefault?: boolean;
   errorKind?: 'tool' | 'task';
   tool?: string;
+  command?: { phase: 'start' | 'finish'; id?: string; displayTitle?: string };
   autoType?: boolean;
   sound?: boolean;
   ttlMs?: number;
@@ -49,6 +50,10 @@ const CODING_VKS: readonly number[] = [
 ];
 
 const CAPTIONS = {
+  command: [
+    '命令执行中', '这步在跑', '本猫在努力', '活力全开', '爪子没闲着',
+    '正在加把劲', '本猫忙着呢', '认真跑着呢', '我在干活', '本猫专注中',
+  ],
   tool: ['这步没跑通', '执行遇到点问题', '这条指令卡住了'],
   task: ['这轮卡住了', '任务在这里中断', '这次没跑完'],
   recovery: ['继续处理', '接着来', '重新开始处理'],
@@ -59,11 +64,29 @@ const RECOVERY_BUBBLE_MS = 3_200;
 const LONG_TASK_MS = 120_000;
 const COMPLETION_DEDUP_MS = 6_500;
 const MAX_TURN_AGE_MS = 6 * 60 * 60 * 1000;
+const COMMAND_ELAPSED_START_MS = 15_000;
+const COMMAND_ELAPSED_STEP_MS = 5_000;
 
 type TurnTiming = { stage: 'working' | 'done'; at: number };
 
 type CaptionKind = keyof typeof CAPTIONS;
+type RunningCommand = {
+  key: string | null;
+  scope: string;
+  caption: string;
+  source?: string;
+  startedAt: number;
+  ttl: number;
+};
 type RecentError = { kind: 'tool' | 'task'; at: number; tool?: string; text?: string };
+
+function shortCommandCaption(text: string | undefined, limit: number): string {
+  if (typeof text !== 'string') return '';
+  const clean = text.replace(/\s+/g, ' ').trim().replace(/[。.…\s]+$/u, '');
+  const chars = Array.from(clean);
+  if (chars.length <= limit) return clean;
+  return chars.slice(0, limit - 1).join('').replace(/[。.…\s]+$/u, '') + '…';
+}
 
 export interface AgentCompanionOptions {
   bubbleEl: HTMLDivElement | null;
@@ -94,6 +117,7 @@ export class AgentCompanionController {
   private readonly lastCaption: Partial<Record<CaptionKind, string>> = {};
   private readonly turnTimings = new Map<string, TurnTiming>();
   private completionTarget: AgentCompanionTarget | null = null;
+  private runningCommand: RunningCommand | null = null;
   private recoveryBubble: { source: string; text: string; until: number } | null = null;
 
   constructor(opts: AgentCompanionOptions) {
@@ -108,9 +132,11 @@ export class AgentCompanionController {
     this.privacyPaused = Boolean(active);
     if (this.privacyPaused) {
       this.turnTimings.clear();
+      this.runningCommand = null;
+      this.clearTtlTimer();
+      this.stopAutoTyping();
       this.clearCompletion();
       this.recoveryBubble = null;
-      this.releaseAllVirtualKeys();
       this.hideBubble();
     }
   }
@@ -127,9 +153,20 @@ export class AgentCompanionController {
     if (this.privacyPaused) return;
 
     const now = performance.now();
-    const status = (ev.status || 'idle').toLowerCase() as AgentStatusKind;
+    let status = (ev.status || 'idle').toLowerCase() as AgentStatusKind;
     const source = ev.source?.trim().toLowerCase() || 'ai';
     const sourceKey = JSON.stringify([source, ev.turn?.sessionId]);
+    const commandKey = ev.command?.id ? JSON.stringify([sourceKey, ev.command.id]) : null;
+    const finishingCommand = ev.kind === 'status' && status === 'working' && ev.command?.phase === 'finish';
+    if (finishingCommand) {
+      if (commandKey === null || this.runningCommand?.key !== commandKey) return;
+      status = 'thinking';
+      ev = { ...ev, text: '思考中', autoType: false, ttlMs: undefined };
+    } else if (status === 'working' && ev.command?.phase === 'start' && commandKey !== null &&
+        this.activeStatus === 'working' && this.runningCommand?.key === commandKey) {
+      return;
+    }
+
     if (ev.kind === 'status' && status === 'done' && ev.turn?.subagent) return;
     const turn = this.turnTimings.get(sourceKey);
     if (ev.kind === 'status' && status === 'done' &&
@@ -150,6 +187,7 @@ export class AgentCompanionController {
         now - previousError.at < ERROR_DEDUP_MS) return;
 
     this.clearTtlTimer();
+    if (status !== 'waiting' || this.runningCommand?.scope !== sourceKey) this.runningCommand = null;
     if (ev.kind !== 'bubble') this.clearCompletion();
     if (ev.kind !== 'status' || status !== 'working' || this.recoveryBubble?.source !== sourceKey) {
       this.recoveryBubble = null;
@@ -183,11 +221,13 @@ export class AgentCompanionController {
     }
 
     this.activeStatus = status;
+    if (ev.turn?.start && (status === 'working' || status === 'thinking')) {
+      this.turnTimings.set(sourceKey, { stage: 'working', at: now });
+    }
 
     switch (status) {
       case 'working': {
-        if (ev.turn?.start) this.turnTimings.set(sourceKey, { stage: 'working', at: now });
-        else if (!ev.turn && turn?.stage === 'done') this.turnTimings.delete(sourceKey);
+        if (!ev.turn && turn?.stage === 'done') this.turnTimings.delete(sourceKey);
         if (ev.autoType !== false) {
           this.startAutoTyping();
         } else {
@@ -198,8 +238,24 @@ export class AgentCompanionController {
           if (target?.triggerTaskRecovery) target.triggerTaskRecovery();
           else target?.triggerWakeDemo?.();
         }
-        const workingText = ev.text || '写代码中…';
         const workingTtl = ev.ttlMs ?? 45_000;
+        const startedCommand = ev.command?.phase === 'start';
+        const workingText = startedCommand
+          ? shortCommandCaption(customText || ev.command?.displayTitle, 18) || this.pickCaption('command')
+          : ev.text || '写代码中…';
+        if (startedCommand) {
+          this.runningCommand = {
+            key: commandKey, scope: sourceKey, source: ev.source, caption: workingText,
+            startedAt: now, ttl: workingTtl,
+          };
+        }
+        const showWorking = (remaining: number) => {
+          if (this.runningCommand) this.showRunningCommand(this.runningCommand);
+          else {
+            this.showBubble(ev.source, workingText, 'working');
+            this.scheduleTtlClear(remaining);
+          }
+        };
         if (customText) {
           this.recoveryBubble = null;
         } else if (recovered) {
@@ -212,18 +268,16 @@ export class AgentCompanionController {
           if (remaining < workingTtl) {
             this.scheduleTtlClear(remaining, () => {
               if (this.recoveryBubble === recovery && !this.privacyPaused) {
-                this.showBubble(ev.source, workingText, 'working');
+                this.recoveryBubble = null;
+                showWorking(workingTtl - remaining);
               }
-              this.recoveryBubble = null;
-              this.scheduleTtlClear(workingTtl - remaining);
             });
           } else {
             this.scheduleTtlClear(workingTtl);
           }
         } else {
           this.recoveryBubble = null;
-          this.showBubble(ev.source, workingText, 'working');
-          this.scheduleTtlClear(workingTtl);
+          showWorking(workingTtl);
         }
         break;
       }
@@ -233,8 +287,9 @@ export class AgentCompanionController {
         } else {
           this.stopAutoTyping();
         }
-        target?.triggerCuriousDemo(is3d ? 2.6 : 2600);
-        this.showBubble(ev.source, ev.text || '思考中…', 'thinking');
+        if (!finishingCommand) target?.triggerCuriousDemo(is3d ? 2.6 : 2600);
+        const source = finishingCommand && window.innerWidth <= 180 ? undefined : ev.source;
+        this.showBubble(source, ev.text || '思考中…', 'thinking');
         this.scheduleTtlClear(ev.ttlMs ?? 35_000);
         break;
       }
@@ -263,8 +318,8 @@ export class AgentCompanionController {
         } else {
           target?.triggerCuriousDemo(is3d ? 2.2 : 2200);
         }
-        const caption = invited ? (tired ? '这轮搞定。缓一下，击个掌？' : '这轮搞定。点爪击掌') : '任务完成！';
-        this.showBubble(ev.source, customText || caption, 'done');
+        const caption = invited ? (tired ? '歇口气再击掌' : '点爪击掌') : '任务完成';
+        this.showBubble(window.innerWidth <= 180 ? undefined : ev.source, customText || caption, 'done');
         this.scheduleTtlClear(ev.ttlMs ?? 6_500);
         if (ev.sound !== false && this.allowSound()) {
           this.playNoticeThrottled('done');
@@ -298,6 +353,30 @@ export class AgentCompanionController {
         }
         break;
       }
+    }
+  }
+
+  private showRunningCommand(command: RunningCommand): void {
+    const elapsed = Math.max(0, performance.now() - command.startedAt);
+    const remaining = Math.max(0, command.ttl - elapsed);
+    const seconds = Math.floor(elapsed / 1000);
+    const width = window.innerWidth;
+    const compact = width <= 180;
+    const compactTime = seconds < 100 ? `${seconds}秒` : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+    const suffix = elapsed >= COMMAND_ELAPSED_START_MS ? (compact ? ` ${compactTime}` : ` · ${seconds} 秒`) : '';
+    const source = width >= 300 && Array.from(command.source ?? '').length < 12 ? command.source : undefined;
+    const availableCharacters = compact ? (width - 50) / 10 : (width - (source ? 174 : 98)) / 12;
+    const limit = Math.max(5, Math.min(18, Math.floor(availableCharacters)));
+    const caption = shortCommandCaption(command.caption, limit);
+    this.showBubble(source, caption + suffix, 'working', compact);
+    const next = elapsed < COMMAND_ELAPSED_START_MS ? COMMAND_ELAPSED_START_MS - elapsed
+      : COMMAND_ELAPSED_STEP_MS - elapsed % COMMAND_ELAPSED_STEP_MS;
+    if (next < remaining) {
+      this.scheduleTtlClear(next, () => {
+        if (!this.privacyPaused && this.runningCommand === command) this.showRunningCommand(command);
+      });
+    } else {
+      this.scheduleTtlClear(remaining);
     }
   }
 
@@ -434,6 +513,7 @@ export class AgentCompanionController {
     source: string | undefined,
     text: string,
     tone: 'working' | 'thinking' | 'waiting' | 'done' | 'error' | 'tool-error' | 'info',
+    omitIcon = false,
   ): void {
     const el = this.bubbleEl;
     if (!el) return;
@@ -451,7 +531,7 @@ export class AgentCompanionController {
                 ? '💢'
                 : tone === 'tool-error' ? '🛠️' : '🐾';
     el.dataset.tone = tone;
-    el.textContent = `${icon} ${prefix}${text}`;
+    el.textContent = `${omitIcon ? '' : icon + ' '}${prefix}${text}`;
     showPetNotification(el);
   }
 
@@ -476,6 +556,7 @@ export class AgentCompanionController {
         return;
       }
       this.recoveryBubble = null;
+      this.runningCommand = null;
       this.activeStatus = 'idle';
       this.stopAutoTyping();
       this.hideBubble();
@@ -489,6 +570,7 @@ export class AgentCompanionController {
   public dispose(): void {
     this.recentErrors.clear();
     this.turnTimings.clear();
+    this.runningCommand = null;
     this.clearCompletion();
     this.recoveryBubble = null;
     this.clearTtlTimer();

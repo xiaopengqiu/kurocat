@@ -45,6 +45,8 @@ pub struct AgentCompanionEvent {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<CommandActivity>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auto_type: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sound: Option<bool>,
@@ -54,6 +56,23 @@ pub struct AgentCompanionEvent {
     pub turn: Option<AgentTurnContext>,
     #[serde(default)]
     pub ts: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CommandActivity {
+    pub phase: CommandPhase,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_title: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum CommandPhase {
+    Start,
+    Finish,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -158,6 +177,53 @@ fn label_for_tool(tool_name: &str) -> (&'static str, bool) {
     }
 }
 
+fn command_activity(raw: &Value, hook: &str, label: &str) -> Option<CommandActivity> {
+    let shell_only = matches!(hook, "beforeshellexecution" | "aftershellexecution");
+    if !shell_only && label != "运行命令中…" {
+        return None;
+    }
+    let tool_call = raw.get("toolCall").or_else(|| raw.get("tool_call"));
+    let id = ["tool_use_id", "toolUseId", "tool_call_id", "toolCallId"]
+        .into_iter()
+        .filter_map(|key| raw.get(key).and_then(Value::as_str))
+        .chain(tool_call.and_then(|call| call.get("id")).and_then(Value::as_str))
+        .find(|id| !id.is_empty() && id.len() <= 128 && id.bytes().all(|b| {
+            b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b':' | b'.')
+        }))
+        .map(str::to_owned);
+    match hook {
+        "pretooluse" | "beforeshellexecution" => {
+            let inputs = [
+                Some(raw),
+                raw.get("tool_input"),
+                raw.get("toolInput"),
+                tool_call.and_then(|call| call.get("arguments")),
+            ];
+            // A description can contain command arguments. Only use an explicit display title.
+            let display_title = inputs.iter().flatten().find_map(|input| {
+                ["displayTitle", "display_title"]
+                    .into_iter()
+                    .filter_map(|key| input.get(key).and_then(Value::as_str))
+                    .find_map(|title| clean_short_text(title, 18))
+            });
+            let has_command = inputs.iter().flatten().any(|input| {
+                input.get("command").and_then(Value::as_str).is_some_and(|command| !command.trim().is_empty())
+            });
+            (id.is_some() || display_title.is_some() || has_command).then_some(CommandActivity {
+                phase: CommandPhase::Start,
+                id,
+                display_title,
+            })
+        }
+        "posttooluse" | "posttoolusefailure" | "aftershellexecution" => id.map(|id| CommandActivity {
+            phase: CommandPhase::Finish,
+            id: Some(id),
+            display_title: None,
+        }),
+        _ => None,
+    }
+}
+
 fn detect_hook_source(raw: &Value, source_hint: Option<&str>) -> String {
     if let Some(s) = source_hint.and_then(|v| clean_short_text(v, 24)) {
         return s;
@@ -222,7 +288,8 @@ pub fn parse_hook_payload(
         .and_then(Value::as_str)
         .unwrap_or("")
         .trim()
-        .to_ascii_lowercase();
+        .to_ascii_lowercase()
+        .replace(['_', '-'], "");
     let mut event = normalize_hook_payload(raw, source_hint, event_hint, text_hint, &hook_event)?;
     let session_id = ["sessionId", "session_id", "thread-id", "thread_id"]
         .into_iter()
@@ -271,6 +338,7 @@ fn normalize_hook_payload(
                 auto_type: Some(false),
                 sound: explicit_sound,
                 ttl_ms: Some(explicit_ttl.unwrap_or(5_000)),
+                command: None,
                 turn: None,
                 ts,
             });
@@ -309,6 +377,7 @@ fn normalize_hook_payload(
                 auto_type: Some(explicit_auto_type.unwrap_or(default_auto_type)),
                 sound: Some(explicit_sound.unwrap_or(default_sound)),
                 ttl_ms: Some(explicit_ttl.unwrap_or(default_ttl)),
+                command: None,
                 turn: None,
                 ts,
             });
@@ -330,6 +399,7 @@ fn normalize_hook_payload(
                 auto_type: Some(false),
                 sound: Some(explicit_sound.unwrap_or(true)),
                 ttl_ms: Some(explicit_ttl.unwrap_or(6_500)),
+                command: None,
                 turn: None,
                 ts,
             });
@@ -354,6 +424,7 @@ fn normalize_hook_payload(
                 auto_type: Some(false),
                 sound: Some(explicit_sound.unwrap_or(false)),
                 ttl_ms: Some(explicit_ttl.unwrap_or(5_000)),
+                command: None,
                 turn: None,
                 ts,
             });
@@ -363,6 +434,7 @@ fn normalize_hook_payload(
 
     let tool_name = raw
         .get("toolCall")
+        .or_else(|| raw.get("tool_call"))
         .and_then(|tc| tc.get("name"))
         .or_else(|| raw.get("tool_name"))
         .or_else(|| raw.get("toolName"))
@@ -380,8 +452,22 @@ fn normalize_hook_payload(
         .unwrap_or("")
         .trim();
 
+    let (generic_label, auto_type) = if matches!(hook_event, "beforeshellexecution" | "aftershellexecution") {
+        ("运行命令中…", true)
+    } else {
+        label_for_tool(tool_name)
+    };
+    let command = command_activity(raw, hook_event, generic_label);
+    let working_ttl = if command.as_ref().is_some_and(|activity| {
+        activity.phase == CommandPhase::Start && activity.id.is_some()
+    }) {
+        300_000
+    } else {
+        45_000
+    };
+
     match hook_event {
-        "sessionstart" | "session_start" => Some(AgentCompanionEvent {
+        "sessionstart" => Some(AgentCompanionEvent {
             kind: "status".to_string(),
             status: Some("idle".to_string()),
             action: None,
@@ -393,10 +479,11 @@ fn normalize_hook_payload(
             auto_type: Some(false),
             sound: Some(false),
             ttl_ms: Some(explicit_ttl.unwrap_or(3_200)),
+            command: None,
             turn: None,
             ts,
         }),
-        "sessionend" | "session_end" => Some(AgentCompanionEvent {
+        "sessionend" => Some(AgentCompanionEvent {
             kind: "status".to_string(),
             status: Some("idle".to_string()),
             action: None,
@@ -408,26 +495,28 @@ fn normalize_hook_payload(
             auto_type: Some(false),
             sound: Some(false),
             ttl_ms: Some(1_000),
+            command: None,
             turn: None,
             ts,
         }),
         "preinvocation" | "userpromptsubmit" | "beforesubmitprompt" => Some(AgentCompanionEvent {
             kind: "status".to_string(),
-            status: Some("working".to_string()),
+            status: Some("thinking".to_string()),
             action: None,
             source: Some(source),
             text_is_default: override_text.is_none().then_some(true),
             error_kind: None,
-            text: override_text.or_else(|| Some("思考写代码中…".to_string())),
+            text: override_text.or_else(|| Some("思考中…".to_string())),
             tool: None,
-            auto_type: Some(explicit_auto_type.unwrap_or(true)),
+            auto_type: Some(explicit_auto_type.unwrap_or(false)),
             sound: Some(false),
-            ttl_ms: Some(explicit_ttl.unwrap_or(45_000)),
+            ttl_ms: Some(explicit_ttl.unwrap_or(35_000)),
+            command: None,
             turn: None,
             ts,
         }),
         "pretooluse" | "posttooluse" | "postinvocation" | "beforeshellexecution"
-        | "afterfileedit" | "subagentstart" => {
+        | "aftershellexecution" | "afterfileedit" | "subagentstart" => {
             if !err_str.is_empty() {
                 return Some(AgentCompanionEvent {
                     kind: "status".to_string(),
@@ -441,11 +530,11 @@ fn normalize_hook_payload(
                     auto_type: Some(false),
                     sound: Some(explicit_sound.unwrap_or(false)),
                     ttl_ms: Some(explicit_ttl.unwrap_or(8_000)),
+                    command,
                     turn: None,
                     ts,
                 });
             }
-            let (label, auto_type) = label_for_tool(tool_name);
             Some(AgentCompanionEvent {
                 kind: "status".to_string(),
                 status: Some("working".to_string()),
@@ -453,11 +542,12 @@ fn normalize_hook_payload(
                 source: Some(source),
                 text_is_default: override_text.is_none().then_some(true),
                 error_kind: None,
-                text: override_text.or_else(|| Some(label.to_string())),
+                text: override_text.or_else(|| Some(generic_label.to_string())),
                 tool: clean_short_text(tool_name, 36),
                 auto_type: Some(explicit_auto_type.unwrap_or(auto_type)),
                 sound: Some(false),
-                ttl_ms: Some(explicit_ttl.unwrap_or(45_000)),
+                ttl_ms: Some(explicit_ttl.unwrap_or(working_ttl)),
+                command,
                 turn: None,
                 ts,
             })
@@ -474,6 +564,7 @@ fn normalize_hook_payload(
             auto_type: Some(false),
             sound: Some(explicit_sound.unwrap_or(false)),
             ttl_ms: Some(explicit_ttl.unwrap_or(8_500)),
+            command,
             turn: None,
             ts,
         }),
@@ -489,6 +580,7 @@ fn normalize_hook_payload(
             auto_type: Some(false),
             sound: Some(explicit_sound.unwrap_or(true)),
             ttl_ms: Some(explicit_ttl.unwrap_or(90_000)),
+            command: None,
             turn: None,
             ts,
         }),
@@ -506,6 +598,7 @@ fn normalize_hook_payload(
                     auto_type: Some(false),
                     sound: Some(false),
                     ttl_ms: Some(1_000),
+                    command: None,
                     turn: None,
                     ts,
                 });
@@ -523,6 +616,7 @@ fn normalize_hook_payload(
                     auto_type: Some(false),
                     sound: Some(explicit_sound.unwrap_or(true)),
                     ttl_ms: Some(explicit_ttl.unwrap_or(9_000)),
+                    command: None,
                     turn: None,
                     ts,
                 });
@@ -539,6 +633,7 @@ fn normalize_hook_payload(
                 auto_type: Some(false),
                 sound: Some(explicit_sound.unwrap_or(true)),
                 ttl_ms: Some(explicit_ttl.unwrap_or(6_500)),
+                command: None,
                 turn: None,
                 ts,
             })
@@ -1610,8 +1705,9 @@ mod tests {
         });
         let ev = parse_hook_payload(&pre_inv, None, None, None).unwrap();
         assert_eq!(ev.source.as_deref(), Some("Antigravity"));
-        assert_eq!(ev.status.as_deref(), Some("working"));
-        assert_eq!(ev.auto_type, Some(true));
+        assert_eq!(ev.status.as_deref(), Some("thinking"));
+        assert_eq!(ev.text.as_deref(), Some("思考中…"));
+        assert_eq!(ev.auto_type, Some(false));
 
         let post_edit = json!({
             "hookEventName": "PostToolUse",
@@ -1648,6 +1744,50 @@ mod tests {
         });
         let ev5 = parse_hook_payload(&stop_cancel, None, None, None).unwrap();
         assert_eq!(ev5.status.as_deref(), Some("idle"));
+    }
+
+    #[test]
+    fn shell_start_exposes_only_lifecycle_and_explicit_display_title() {
+        let fixtures = [
+            ("Codex", json!({"hook_event_name":"PreToolUse", "tool_name":"Bash",
+                "tool_use_id":"cmd1", "tool_input":{"command":"company-tool --token fixture-secret",
+                "description":"omitted-description"}}), None),
+            ("Claude", json!({"hook_event_name":"PreToolUse", "tool_name":"Bash",
+                "tool_use_id":"cmd2", "tool_input":{"command":"npm run build",
+                "display_title":"生成  预览"}}), Some("生成 预览")),
+            ("Qwen", json!({"hook_event_name":"PreToolUse", "tool_name":"run_shell_command",
+                "tool_use_id":"cmd3", "tool_input":{"command":"go test ./..."}}), None),
+            ("Other", json!({"hookEventName":"BeforeShellExecution", "command":"internal-script",
+                "displayTitle":"  更新预览  "}), Some("更新预览")),
+        ];
+        for (source, raw, title) in fixtures {
+            let event = parse_hook_payload(&raw, Some(source), None, None).unwrap();
+            assert_eq!(event.status.as_deref(), Some("working"));
+            let activity = event.command.as_ref().unwrap();
+            assert_eq!(activity.display_title.as_deref(), title);
+            assert_eq!(activity.phase, CommandPhase::Start);
+            let serialized = serde_json::to_string(&event).unwrap();
+            assert!(!serialized.contains("fixture-secret"));
+            assert!(!serialized.contains("omitted-description"));
+            assert!(!serialized.contains("internal-script"));
+        }
+    }
+
+    #[test]
+    fn shell_completion_carries_an_id_and_opaque_inputs_keep_the_generic_label() {
+        let end = parse_hook_payload(&json!({"hook_event_name":"PostToolUse", "tool_name":"Bash",
+            "tool_use_id":"fetch-1", "tool_input":{"command":"npm run build"}}),
+            Some("Codex"), None, None).unwrap();
+        let activity = end.command.unwrap();
+        assert_eq!(activity.phase, CommandPhase::Finish);
+        assert_eq!(activity.id.as_deref(), Some("fetch-1"));
+
+        for input in [json!(false), json!({"command":17}), json!({"unknown":"npm run build"})] {
+            let event = parse_hook_payload(&json!({"hook_event_name":"PreToolUse", "tool_name":"Bash",
+                "tool_input":input}), Some("Unfamiliar"), None, None).unwrap();
+            assert_eq!(event.text.as_deref(), Some("运行命令中…"));
+            assert_eq!(event.command, None);
+        }
     }
 
     #[test]

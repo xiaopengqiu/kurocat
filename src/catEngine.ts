@@ -1,3 +1,4 @@
+import type { CatSwitchFrame } from './catSwitch';
 import {
   KEYBOARD_KEYS_65,
   KEYBOARD_KEYS_108,
@@ -2456,8 +2457,49 @@ export class KuroCatEngine {
 
   // ---- High-fidelity true-scale rendering ----
 
-  private render(): void {
-    const ctx = this.ctx;
+  private switchDeskOnly = false;
+
+  public setSwitchDeskOnly(active: boolean): void {
+    this.switchDeskOnly = active;
+    this.render();
+  }
+
+  public captureSwitchFrame(frame: CatSwitchFrame): HTMLCanvasElement | null {
+    if (this.catBreed === 'dafeiyu' || !this.canvas.width || !this.canvas.height) return null;
+    const snapshot = document.createElement('canvas');
+    snapshot.width = this.canvas.width;
+    snapshot.height = this.canvas.height;
+    const ctx = snapshot.getContext('2d');
+    if (!ctx) return null;
+    const current = {
+      crossAmount: this.crossAmount, sleepAmount: this.sleepAmount, squintAmount: this.squintAmount,
+      isBlinking: this.isBlinking, highFivePose: this.highFivePose,
+      thumpLift: this.thumpLift, thumpLash: this.thumpLash,
+    };
+    const ears = this.earPerkSpring.x;
+    try {
+      if (frame !== 'rest') {
+        const angry = frame === 'angry';
+        this.crossAmount = angry ? 1 : 0;
+        this.sleepAmount = 0;
+        this.squintAmount = 0;
+        this.isBlinking = false;
+        this.earPerkSpring.x = angry ? -0.55 : 0.14;
+        this.highFivePose = angry ? null : { side: 'left', amount: 0.49 };
+        if (angry) {
+          this.thumpLift = 0.98;
+          this.thumpLash = -0.9;
+        }
+      }
+      this.render(ctx, true);
+      return snapshot;
+    } finally {
+      Object.assign(this, current);
+      this.earPerkSpring.x = ears;
+    }
+  }
+
+  private render(ctx = this.ctx, catOnly = false): void {
     const cw = this.canvas.width;
     const ch = this.canvas.height;
     ctx.clearRect(0, 0, cw, ch);
@@ -2487,24 +2529,28 @@ export class KuroCatEngine {
     }
 
     // Layer 1: Mini mouse & mechanical keyboard (both hop organically on grumpy tail desk-slam!)
-    this.drawMiniMouse(ctx);
-    this.drawKeyboard(ctx);
+    if (!catOnly) {
+      this.drawMiniMouse(ctx);
+      this.drawKeyboard(ctx);
+    }
 
-    // Layer 2: Plush cat tail (above keyboard so near-tail key pats & angry desk-thumps land cleanly, yet tucked behind hip!)
-    this.drawTail(ctx);
+    if (catOnly || !this.switchDeskOnly) {
+      // Layer 2: Plush cat tail (above keyboard so near-tail key pats & angry desk-thumps land cleanly, yet tucked behind hip!)
+      this.drawTail(ctx);
 
-    // Layer 3: Exact measured spine-deformable cat silhouette (ears, cheeks, neck, pear belly, grounded hind feet, eyes & tiny whiskers)
-    this.drawCatBody(ctx, breath, purrShift);
+      // Layer 3: Exact measured spine-deformable cat silhouette (ears, cheeks, neck, pear belly, grounded hind feet, eyes & tiny whiskers)
+      this.drawCatBody(ctx, breath, purrShift);
 
-    // Layer 4: True-scale velvety cat paws (tapered idle legs / planted diagonal mouse support leg / bent curled chest paw / plump round poking paw!)
-    this.drawPaw(ctx, this.leftPaw, breath);
-    this.drawPaw(ctx, this.rightPaw, breath);
+      // Layer 4: True-scale velvety cat paws (tapered idle legs / planted diagonal mouse support leg / bent curled chest paw / plump round poking paw!)
+      this.drawPaw(ctx, this.leftPaw, breath);
+      this.drawPaw(ctx, this.rightPaw, breath);
 
-    // Layer 4.5: Alive cat comic FX (anger 💢 mark, tail-slam starburst & dust puffs, sleepy Zzz bubbles)
-    this.drawCatAliveFx(ctx, performance.now(), breath);
+      // Layer 4.5: Alive cat comic FX (anger 💢 mark, tail-slam starburst & dust puffs, sleepy Zzz bubbles)
+      this.drawCatAliveFx(ctx, performance.now(), breath, !catOnly);
+    }
 
     // Layer 5: Organic bouncing 3D keycap bubbles & crisp mouse click badges
-    if (this.showKeyBubbles && !this.privacyMode) {
+    if (!catOnly && this.showKeyBubbles && !this.privacyMode) {
       this.drawKeyBubbles(ctx);
       this.drawMouseBadges(ctx);
     }
@@ -2545,7 +2591,7 @@ export class KuroCatEngine {
     this.squashSpring.kick(2.4);
   }
 
-  private drawCatAliveFx(ctx: CanvasRenderingContext2D, now: number, breath: number): void {
+  private drawCatAliveFx(ctx: CanvasRenderingContext2D, now: number, breath: number, showParticles: boolean): void {
     // 1) Pulsing comic anger vein (💢) beside upper head when grumpy/cross
     if (this.crossAmount > 0.12 && !this.privacyMode) {
       const headPt = this.spinePoint(0.18, breath);
@@ -2581,6 +2627,7 @@ export class KuroCatEngine {
     }
 
     // 2) Impact starburst ('bang'), dust puffs ('dust'), and sleepy 'Z' bubbles ('z')
+    if (!showParticles) return;
     for (const fx of this.fxParticles) {
       const age = now - fx.createdAt;
       const u = Math.max(0, Math.min(1, age / fx.lifetime));

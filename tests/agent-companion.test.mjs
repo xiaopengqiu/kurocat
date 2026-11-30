@@ -19,7 +19,7 @@ const { outputText } = ts.transpileModule(
 );
 const { AgentCompanionController } = await import(`data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`);
 
-function companion(t, { is3d = false } = {}) {
+function companion(t, { is3d = false, width = 420 } = {}) {
   const bubble = { dataset: {}, textContent: '', classList: new Set() };
   bubble.classList.contains = bubble.classList.has;
   bubble.classList.remove = bubble.classList.delete;
@@ -43,6 +43,7 @@ function companion(t, { is3d = false } = {}) {
   const timers = new Map();
   let seq = 0;
   globalThis.window = {
+    innerWidth: width,
     setTimeout(cb, ms) { timers.set(++seq, { cb, ms }); return seq; },
     clearTimeout(id) { timers.delete(id); },
   };
@@ -129,10 +130,11 @@ test('recovery clears the angry pose without reopening a bubble after privacy mo
   event('error', { errorKind: 'task' });
   event('working');
   assert.deepEqual(reactions, ['angry', 'back to keyboard']);
-  controller.setPrivacyMode(true);
-  controller.setPrivacyMode(false);
   const recovery = [...timers.values()].find(({ ms }) => ms <= 3500);
   assert.ok(recovery);
+  controller.setPrivacyMode(true);
+  controller.setPrivacyMode(false);
+  assert.equal(timers.size, 0);
   recovery.cb();
   assert.ok(bubble.classList.has('hidden'));
 });
@@ -206,4 +208,86 @@ test('a long 2D turn gets the regular high-five instead of the fatigue pose', t 
   assert.match(bubble.textContent, /击掌/);
   event('working', { turn: { start: true } });
   assert.equal(reactions.at(-1), 'clear completion');
+});
+
+test('an arbitrary command holds one short caption and adds its real elapsed time', t => {
+  const { bubble, event, timers, advance } = companion(t);
+  const command = { id: 'internal-1', phase: 'start' };
+  event('working', { command, text: '运行命令中…', textIsDefault: true });
+  const caption = bubble.textContent;
+  assert.match(caption, /命令执行中$/);
+  const elapsed = [...timers.values()].find(timer => timer.ms === 15_000);
+  assert.ok(elapsed);
+  advance(15_000);
+  elapsed.cb();
+  assert.equal(bubble.textContent, caption + ' · 15 秒');
+  event('working', { command, text: '运行命令中…', textIsDefault: true });
+  assert.equal(bubble.textContent, caption + ' · 15 秒');
+});
+
+test('only the matching command completion can clear the current command', t => {
+  const { bubble, event } = companion(t);
+  event('working', { source: 'Qwen', command: { id: 'build', phase: 'start' } });
+  const caption = bubble.textContent;
+  event('working', { source: 'Qwen', command: { id: 'old', phase: 'finish' } });
+  assert.equal(bubble.textContent, caption);
+  event('working', { source: 'Claude', command: { id: 'build', phase: 'finish' } });
+  assert.equal(bubble.textContent, caption);
+  event('working', { source: 'Qwen', command: { id: 'build', phase: 'finish' } });
+  assert.match(bubble.textContent, /思考中$/);
+});
+
+test('an unrecognized client payload keeps its plain working caption and normal timeout', t => {
+  const { bubble, event, timers } = companion(t);
+  event('working', { source: 'Other', text: '运行命令中…', textIsDefault: true });
+  assert.match(bubble.textContent, /运行命令中…$/);
+  assert.deepEqual([...timers.values()].map(timer => timer.ms), [45_000]);
+});
+
+test('a thinking prompt still counts as the start of a long turn', t => {
+  const { bubble, event, reactions, advance } = companion(t, { is3d: true });
+  event('thinking', { turn: { sessionId: 'thread', start: true } });
+  assert.match(bubble.textContent, /思考中…$/);
+  advance(120_000);
+  event('done', { turn: { sessionId: 'thread' } });
+  assert.equal(reactions.at(-1), 'tired');
+});
+
+test('a very small pet window leaves room for the action and elapsed time', t => {
+  const { bubble, event, timers, advance } = companion(t, { width: 100 });
+  event('working', { command: { id: 'opaque', phase: 'start' } });
+  advance(25_000);
+  [...timers.values()].find(timer => timer.ms === 15_000).cb();
+  assert.equal(bubble.textContent, '命令执行中 25秒');
+});
+
+test('a client display title takes priority and still gets a timer', t => {
+  const { bubble, event, timers, advance } = companion(t);
+  event('working', { command: { id: 'preview-job', phase: 'start', displayTitle: '生成预览' } });
+  assert.match(bubble.textContent, /生成预览$/);
+  advance(15_000);
+  [...timers.values()].find(timer => timer.ms === 15_000).cb();
+  assert.match(bubble.textContent, /生成预览 · 15 秒$/);
+});
+
+test('new commands can pick different playful captions without changing on repeated events', t => {
+  const { bubble, event } = companion(t);
+  event('working', { command: { id: 'first', phase: 'start' } });
+  assert.match(bubble.textContent, /命令执行中$/);
+  event('working', { command: { id: 'second', phase: 'start' } });
+  assert.match(bubble.textContent, /这步在跑$/);
+  event('working', { command: { id: 'second', phase: 'start' } });
+  assert.match(bubble.textContent, /这步在跑$/);
+});
+
+test('completion copy avoids sentence punctuation ahead of narrow-window truncation', t => {
+  const { bubble, event, advance } = companion(t, { is3d: true });
+  event('done');
+  assert.match(bubble.textContent, /点爪击掌$/);
+  assert.doesNotMatch(bubble.textContent, /[。.…]/);
+  event('thinking', { turn: { start: true } });
+  advance(120_000);
+  event('done');
+  assert.match(bubble.textContent, /歇口气再击掌$/);
+  assert.doesNotMatch(bubble.textContent, /[。.…]/);
 });
