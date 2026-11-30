@@ -1,0 +1,48 @@
+src-tauri/tauri.conf.json
+  s_cf81f22f71dfa9::t_6545169c9de4c0 4
+src/agentCompanion.ts
+  s_cf81f22f71dfa9::t_7b50dd509c14d3 28,71,87,118-119,160,162-171,174-194,196-198,229,267,351,410-411,413,559,578,583,618
+  s_cf81f22f71dfa9::t_72603bbdb8b6cd 86,172-173,195,577
+  s_cf81f22f71dfa9::t_324163d2f701b6 55
+  s_cf81f22f71dfa9::t_6c588701241e04 54,69
+package.json
+  s_cf81f22f71dfa9::t_6545169c9de4c0 3
+.github/workflows/release.yml
+  s_cf81f22f71dfa9::t_8bd16c9746d376 111,142-148
+src-tauri/Cargo.toml
+  s_cf81f22f71dfa9::t_6545169c9de4c0 3
+tests/agent-companion.test.mjs
+  s_cf81f22f71dfa9::t_042f881af68fb5 357-361
+  s_cf81f22f71dfa9::t_96a7b8ca088c83 322,325-326,328
+  s_cf81f22f71dfa9::t_6545169c9de4c0 307
+  s_cf81f22f71dfa9::t_ecd19e42e9c6b3 101,114,218,261,267,270,276,278,280,308-321,323-324,327,329-356
+  s_cf81f22f71dfa9::t_e182ced55583c7 362
+src-tauri/src/lib.rs
+  s_cf81f22f71dfa9::t_5620b6b81155b5 457
+src-tauri/src/mcp.rs
+  s_cf81f22f71dfa9::t_ecd19e42e9c6b3 1815-1839
+  s_cf81f22f71dfa9::t_5021b6c55bcbbc 78,83-84,89-90,184-185,192-201,306-309,312-314,328-360
+  s_cf81f22f71dfa9::t_2ba08f2b7c7db8 1814
+README.md
+  s_cf81f22f71dfa9::t_10271dbe8a52c9 187
+package-lock.json
+  s_cf81f22f71dfa9::t_938e5780cee15e 3,9
+src-tauri/Cargo.lock
+  s_cf81f22f71dfa9::t_4832a3adaba757 1793
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "31fabc43e3d154544dfc0df528a5d7efb1efdd3b",
+  "prompts": {},
+  "sessions": {
+    "s_cf81f22f71dfa9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a216dd-1586-7912-a029-67b51b18cd63",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "裕琦 <qiuxiaopeng.qxp@antgroup.com>"
+    }
+  }
+}
