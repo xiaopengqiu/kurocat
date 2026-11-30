@@ -1524,7 +1524,7 @@ export class KuroCatEngine {
       return;
     }
 
-    this.wakeCat(now);
+    this.wakeCat(now, this.asleep ? 'abrupt' : 'gentle');
     // On desktop, onGlobalMouseMove carries true full-screen 0..1 coords; on embedded web, window pointermove feeds onPointerSpeedSample directly
     if (!this.embedded) {
       this.recordPointerSpeed(nx, ny, now);

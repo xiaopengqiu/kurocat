@@ -203,6 +203,8 @@ export class AgentCompanionController {
       if (ev.text) {
         this.showBubble(ev.source, ev.text, 'info');
         this.scheduleTtlClear(ttl);
+      } else {
+        this.hideBubble();
       }
       if (ev.sound && this.allowSound()) {
         this.playNoticeThrottled(ev.action === 'angry' ? 'error' : 'done');

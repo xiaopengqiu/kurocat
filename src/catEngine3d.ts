@@ -2315,7 +2315,7 @@ export class KuroCatEngine3D {
       return;
     }
 
-    this.wake();
+    this.wake(this.asleep ? 'abrupt' : 'gentle');
     const gap = this.elapsed - this.lastSampleT;
     if (this.lastSampleX !== null && this.lastSampleY !== null && gap > 0 && gap <= 0.14) {
       const dist = Math.hypot(nx - this.lastSampleX, ny - this.lastSampleY);

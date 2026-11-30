@@ -291,3 +291,16 @@ test('completion copy avoids sentence punctuation ahead of narrow-window truncat
   assert.match(bubble.textContent, /歇口气再击掌$/);
   assert.doesNotMatch(bubble.textContent, /[。.…]/);
 });
+
+test('a silent angry action clears the last activity bubble and stops typing', t => {
+  const { bubble, reactions, event, timers, controller } = companion(t);
+  event('working', { autoType: true });
+  assert.equal(bubble.classList.contains('hidden'), false);
+  assert.ok(timers.size > 0);
+
+  controller.handleEvent({ kind: 'action', action: 'angry', sound: false });
+
+  assert.equal(bubble.classList.contains('hidden'), true);
+  assert.equal(timers.size, 0);
+  assert.deepEqual(reactions, ['angry']);
+});

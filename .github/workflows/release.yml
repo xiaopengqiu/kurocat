@@ -4,6 +4,8 @@ on:
   push:
     tags:
       - 'v*'
+    branches:
+      - 'release/macos-v*'
   workflow_dispatch:
     inputs:
       linux_only:
@@ -113,6 +115,11 @@ jobs:
           MACOS_SIGNING_CERT_PASSWORD: ${{ secrets.MACOS_SIGNING_CERT_PASSWORD }}
         run: |
           TAG="${{ inputs.release_tag }}"
+          if [[ "${GITHUB_REF}" == refs/heads/release/macos-v* ]]; then
+            TAG="${GITHUB_REF_NAME#release/macos-}"
+            test "$TAG" = "v$(node -p 'require("./package.json").version')"
+            test "${TAG#v}" = "$(node -p 'require("./src-tauri/tauri.conf.json").version')"
+          fi
           if [[ -z "$TAG" ]]; then
             if [[ "${GITHUB_REF_NAME}" =~ ^v ]]; then
               TAG="${GITHUB_REF_NAME}"
@@ -166,6 +173,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release edit "$GITHUB_REF_NAME" --draft=false --latest
+
+      - name: Publish verified macOS release from release branch
+        if: github.repository == 'xiaopengqiu/kurocat' && github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/macos-v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF_NAME#release/macos-}"
+          gh release create "$TAG" \
+            "KuroCat-${TAG}-macos-universal.dmg" \
+            "KuroCat-${TAG}-macos-universal.app.tar.gz" \
+            --target "$GITHUB_SHA" --title "KuroCat $TAG" --generate-notes --latest
 
   build-linux:
     if: ${{ (github.event_name == 'workflow_dispatch' && !inputs.macos_only) || (github.event_name == 'push' && github.repository != 'xiaopengqiu/kurocat') }}
