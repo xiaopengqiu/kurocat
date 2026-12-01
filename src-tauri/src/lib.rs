@@ -2763,6 +2763,9 @@ pub fn run() {
         return;
     }
 
+    #[cfg(target_os = "macos")]
+    input_hook::macos_hook::remember_existing_installation();
+
     #[cfg(windows)]
     {
         win_kill_webview2_children_on_exit();

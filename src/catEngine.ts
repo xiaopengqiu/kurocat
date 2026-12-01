@@ -1,4 +1,4 @@
-import type { CatSwitchFrame } from './catSwitch';
+import { captureCatSwitchSequence, type CatSwitchFrame, type CatSwitchMotion, type CatSwitchRole } from './catSwitch';
 import {
   KEYBOARD_KEYS_65,
   KEYBOARD_KEYS_108,
@@ -2464,29 +2464,45 @@ export class KuroCatEngine {
     this.render();
   }
 
-  public captureSwitchFrame(frame: CatSwitchFrame): HTMLCanvasElement | null {
+  public captureSwitchSequence(role: CatSwitchRole): HTMLCanvasElement[] {
+    return captureCatSwitchSequence(role, (frame, motion) => this.captureSwitchFrame(frame, motion));
+  }
+
+  public captureSwitchFrame(frame: CatSwitchFrame, motion?: CatSwitchMotion): HTMLCanvasElement | null {
     if (this.catBreed === 'dafeiyu' || !this.canvas.width || !this.canvas.height) return null;
     const snapshot = document.createElement('canvas');
-    snapshot.width = this.canvas.width;
-    snapshot.height = this.canvas.height;
+    const scale = Math.min(1, 480 / Math.max(this.canvas.width, this.canvas.height));
+    snapshot.width = Math.round(this.canvas.width * scale);
+    snapshot.height = Math.round(this.canvas.height * scale);
     const ctx = snapshot.getContext('2d');
     if (!ctx) return null;
+    ctx.scale(scale, scale);
     const current = {
       crossAmount: this.crossAmount, sleepAmount: this.sleepAmount, squintAmount: this.squintAmount,
       isBlinking: this.isBlinking, highFivePose: this.highFivePose,
       thumpLift: this.thumpLift, thumpLash: this.thumpLash,
+      headTilt: this.headTilt, spineLean: this.spineLean, elapsed: this.elapsed,
     };
     const ears = this.earPerkSpring.x;
     try {
-      if (frame !== 'rest') {
+      if (motion) {
+        this.headTilt += motion.headRoll + motion.headYaw * 0.15;
+        this.spineLean += motion.lean * 2 + motion.turn * 0.12;
+        this.elapsed += motion.tailMs / 1000;
+        const amount = Math.max(motion.leftPaw, motion.rightPaw);
+        this.highFivePose = amount > 0 ? { side: motion.leftPaw >= motion.rightPaw ? 'left' : 'right', amount } : null;
+        this.thumpLift = (Math.sin(motion.tailMs / 300) + 1) * 0.3 * motion.tailStrength;
+        this.thumpLash = Math.sin(motion.tailMs / 260) * motion.tailStrength;
+      }
+      if (frame !== 'rest' || motion) {
         const angry = frame === 'angry';
-        this.crossAmount = angry ? 1 : 0;
+        this.crossAmount = motion?.anger ?? (angry ? 1 : 0);
         this.sleepAmount = 0;
         this.squintAmount = 0;
         this.isBlinking = false;
-        this.earPerkSpring.x = angry ? -0.55 : 0.14;
-        this.highFivePose = angry ? null : { side: 'left', amount: 0.49 };
-        if (angry) {
+        this.earPerkSpring.x = motion ? ears - 0.55 * motion.anger : angry ? -0.55 : 0.14;
+        if (!motion) this.highFivePose = angry ? null : { side: 'left', amount: 0.49 };
+        if (angry && !motion) {
           this.thumpLift = 0.98;
           this.thumpLash = -0.9;
         }

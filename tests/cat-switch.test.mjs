@@ -7,9 +7,38 @@ const source = readFileSync(new URL('../src/catSwitch.ts', import.meta.url), 'ut
 const { outputText } = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020 },
 });
-const { catSwitchPose, CAT_SWITCH_MS, CatSwitchAnimation } = await import(
+const { catSwitchPose, catSwitchMotion, captureCatSwitchSequence, CAT_SWITCH_MS, CatSwitchAnimation } = await import(
   `data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`
 );
+
+test('body turn, alternating paws and anger develop continuously before settling into the normal pose', () => {
+  const left = catSwitchMotion(130, 'incoming');
+  const right = catSwitchMotion(180, 'incoming');
+  assert.ok(left.leftPaw > left.rightPaw);
+  assert.ok(right.rightPaw > right.leftPaw);
+  assert.ok(catSwitchMotion(1000, 'outgoing').turn < -0.5);
+  assert.ok(catSwitchMotion(450, 'outgoing').anger > 0);
+  assert.ok(catSwitchMotion(450, 'outgoing').anger < 1);
+  const rest = catSwitchMotion(CAT_SWITCH_MS, 'incoming');
+  for (const key of ['turn', 'headYaw', 'headRoll', 'lean', 'leftPaw', 'rightPaw', 'tailStrength', 'anger']) {
+    assert.ok(Math.abs(rest[key]) < 1e-9, key);
+  }
+  for (let elapsed = 0; elapsed < CAT_SWITCH_MS; elapsed += 1) {
+    const before = catSwitchMotion(elapsed, 'outgoing');
+    const after = catSwitchMotion(elapsed + 1, 'outgoing');
+    assert.ok(Math.abs(after.turn - before.turn) < 0.01);
+    assert.ok(Math.abs(after.headRoll - before.headRoll) < 0.01);
+  }
+});
+
+test('pose sequences contain articulated frames and abort when rendering becomes unavailable', () => {
+  const frames = captureCatSwitchSequence('outgoing', (face, motion) => ({ face, motion }));
+  assert.ok(frames.length > 30);
+  assert.equal(frames[0].face, 'rest');
+  assert.equal(frames.at(-1).face, 'angry');
+  assert.ok(frames.at(-1).motion.turn < -1);
+  assert.throws(() => captureCatSwitchSequence('incoming', () => null), /Could not render/);
+});
 
 test('the cats briefly share the frame before the upset cat leaves and the new cat sits down', () => {
   const start = catSwitchPose(0);

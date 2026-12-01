@@ -854,39 +854,40 @@ pub(crate) fn parse_macos_adhoc_cdhash(codesign_output: &str) -> Option<String> 
     Some(format!("cdhash:{}", hashes.join("|")))
 }
 
-/// Decides whether startup should run `tccutil reset` once to purge broken macOS "ghost toggles"
-/// left behind after an ad-hoc signed upgrade (either in-app auto-update or manual .dmg overwrite).
 #[cfg(any(target_os = "macos", test))]
-pub(crate) fn should_auto_reset_stale_macos_tcc(
-    current_adhoc_sig: Option<&str>,
-    prev_recorded_sig: Option<&str>,
-    has_existing_settings: bool,
-    ax_trusted: bool,
-    listen_trusted: bool,
-) -> bool {
-    // Only applies to ad-hoc signed bundles (Developer ID preserves TCC across upgrades)
-    let Some(curr) = current_adhoc_sig else {
-        return false;
-    };
-    // Never disturb already-working permissions
-    if ax_trusted && listen_trusted {
-        return false;
-    }
-    match prev_recorded_sig.map(str::trim).filter(|s| !s.is_empty()) {
-        // Already checked/reset once for this exact binary hash — never loop!
-        Some(prev) if prev == curr => false,
-        // Upgraded from a previously recorded ad-hoc binary hash -> stale ghost entry!
-        Some(_) => true,
-        // Upgraded from an older version (<= v5.1.0) that already saved settings.json
-        None => has_existing_settings,
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
+struct MacPermissionMigration {
+    identity: String,
+    pending: bool,
+    notice_shown: bool,
+}
+
+#[cfg(any(target_os = "macos", test))]
+impl MacPermissionMigration {
+    fn reconcile(
+        identity: &str,
+        previous: Option<&Self>,
+        legacy_identity: Option<&str>,
+        accessibility: bool,
+        input_monitoring: bool,
+    ) -> Self {
+        let same_identity = previous.is_some_and(|state| state.identity == identity);
+        let changed = previous.map(|state| state.identity != identity || state.pending)
+            .unwrap_or_else(|| legacy_identity.is_some_and(|old| old.trim() != identity));
+        Self {
+            identity: identity.to_string(),
+            // Either permission can support the global keyboard/mouse event tap.
+            pending: changed && !accessibility && !input_monitoring,
+            notice_shown: same_identity && previous.is_some_and(|state| state.notice_shown),
+        }
     }
 }
 
 #[cfg(target_os = "macos")]
 pub mod macos_hook {
     use super::{
-        hid_usage_to_vk, parse_macos_adhoc_cdhash, should_auto_reset_stale_macos_tcc, KeySource,
-        RawHookMsg, HOOK_TX, KEY_EVENTS_RECEIVED,
+        hid_usage_to_vk, parse_macos_adhoc_cdhash, KeySource,
+        MacPermissionMigration, RawHookMsg, HOOK_TX, KEY_EVENTS_RECEIVED,
     };
     use block2::{Block, RcBlock};
     use objc2_app_kit::{
@@ -897,7 +898,7 @@ pub mod macos_hook {
     use std::ffi::c_void;
     use std::ptr::NonNull;
     use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, Ordering};
-    use std::sync::Once;
+    use std::sync::{Mutex, Once};
     use std::thread::{self, JoinHandle};
     use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -1132,6 +1133,13 @@ pub mod macos_hook {
     static RECONNECT_REQUESTED: AtomicBool = AtomicBool::new(false);
     static HID_RECONNECT_REQUESTED: AtomicBool = AtomicBool::new(false);
     static LAST_TICK_WALL_MS: AtomicU64 = AtomicU64::new(0);
+    static PERMISSION_MIGRATION: Mutex<Option<MacPermissionMigration>> = Mutex::new(None);
+    static EXISTING_INSTALLATION: AtomicBool = AtomicBool::new(false);
+
+    pub fn remember_existing_installation() {
+        // Capture this before window positioning or settings watchers can save defaults.
+        EXISTING_INSTALLATION.store(crate::config::config_path().is_file(), Ordering::Release);
+    }
 
     pub(super) fn start_input_listeners() {
         install_wake_observers();
@@ -1259,7 +1267,11 @@ pub mod macos_hook {
         } else {
             "未运行（需输入监控权限）"
         };
-        let tip = if !st.accessibility || !st.input_monitoring {
+        let migration_pending = PERMISSION_MIGRATION.lock().ok()
+            .is_some_and(|guard| guard.as_ref().is_some_and(|state| state.pending));
+        let tip = if migration_pending {
+            "首次签名迁移尚未完成。请点击托盘「修复键鼠授权」，再在系统设置中允许当前 KuroCat。授权生效后会自动恢复监听。"
+        } else if !st.accessibility || !st.input_monitoring {
             "若系统设置里开关亮着但这里显示「未生效」，说明更新版本后系统权限缓存过期：请直接点击托盘「重置旧权限并重新授权」，或在系统设置中先点「-」删除旧 KuroCat 再点「+」重新添加。"
         } else if st.key_events_received == 0 {
             "权限均已生效！请先随便敲几下键盘测试；若使用 Karabiner-Elements 仍无响应，可点击托盘「重新连接键盘监听」。"
@@ -1317,76 +1329,129 @@ pub mod macos_hook {
         None
     }
 
-    fn read_current_adhoc_cdhash() -> Option<String> {
+    fn read_current_signing_identity() -> Option<String> {
         let bundle = current_macos_app_bundle()?;
         let out = std::process::Command::new("/usr/bin/codesign")
             .args(["-d", "-r-", bundle.to_str()?])
             .output()
             .ok()?;
+        if !out.status.success() { return None; }
         let combined = format!(
             "{}\n{}",
             String::from_utf8_lossy(&out.stdout),
             String::from_utf8_lossy(&out.stderr)
         );
-        parse_macos_adhoc_cdhash(&combined)
+        parse_macos_adhoc_cdhash(&combined).or_else(|| {
+            combined.lines().find_map(|line| line.trim().split_once("designated =>")
+                .map(|(_, requirement)| requirement.trim().to_string())
+                .filter(|requirement| !requirement.is_empty()))
+        })
     }
 
-    fn run_tccutil_reset_all() {
-        for service in ["Accessibility", "ListenEvent"] {
-            let _ = std::process::Command::new("/usr/bin/tccutil")
+    fn reset_missing_permissions() -> Result<(), String> {
+        let status = get_macos_input_status();
+        for (service, granted) in [("Accessibility", status.accessibility), ("ListenEvent", status.input_monitoring)] {
+            if granted { continue; }
+            let output = std::process::Command::new("/usr/bin/tccutil")
                 .args(["reset", service, MACOS_BUNDLE_ID])
-                .status();
+                .output().map_err(|error| format!("无法修复 {} 授权：{}", service, error))?;
+            if !output.status.success() {
+                return Err(format!("修复 {} 授权失败，请在系统设置中移除旧 KuroCat 并重新添加。", service));
+            }
         }
         std::thread::sleep(Duration::from_millis(200));
+        Ok(())
     }
 
-    /// Automatically purges stale broken TCC "ghost toggles" once after an ad-hoc upgrade
-    /// (covers both in-app updates and manual .dmg drag-and-replace upgrades).
-    fn cleanup_stale_tcc_on_adhoc_upgrade() {
-        let curr_sig = read_current_adhoc_cdhash();
-        let Some(ref sig_str) = curr_sig else {
-            return;
-        };
+    fn save_permission_migration(state: &MacPermissionMigration) {
+        let dir = crate::config::app_data_dir();
+        let result = (|| -> Result<(), Box<dyn std::error::Error>> {
+            std::fs::create_dir_all(&dir)?;
+            let temporary = dir.join("macos-permission-identity.json.tmp");
+            std::fs::write(&temporary, serde_json::to_vec(state)?)?;
+            std::fs::rename(temporary, dir.join("macos-permission-identity.json"))?;
+            Ok(())
+        })();
+        if let Err(error) = result { eprintln!("Could not save permission migration: {}", error); }
+    }
 
-        let marker_path = crate::config::app_data_dir().join("macos-adhoc-sig.txt");
-        let prev_sig = std::fs::read_to_string(&marker_path).ok();
-        let has_existing_settings = crate::config::config_path().is_file();
-        let (ax_trusted, listen_trusted) =
-            unsafe { (AXIsProcessTrusted(), CGPreflightListenEventAccess()) };
-
-        if should_auto_reset_stale_macos_tcc(
-            Some(sig_str.as_str()),
-            prev_sig.as_deref(),
-            has_existing_settings,
-            ax_trusted,
-            listen_trusted,
-        ) {
-            run_tccutil_reset_all();
-        }
-
-        if prev_sig.as_deref().map(str::trim) != Some(sig_str.as_str()) {
-            if let Some(parent) = marker_path.parent() {
-                let _ = std::fs::create_dir_all(parent);
+    fn finish_permission_migration(accessibility: bool, input_monitoring: bool) {
+        if !accessibility && !input_monitoring { return; }
+        if let Ok(mut guard) = PERMISSION_MIGRATION.lock() {
+            if let Some(state) = guard.as_mut().filter(|state| state.pending) {
+                state.pending = false;
+                save_permission_migration(state);
             }
-            let _ = std::fs::write(&marker_path, sig_str);
         }
     }
 
-    /// Manual 1-click tray escape hatch: purges stale TCC entries and triggers fresh OS prompts.
+    fn check_permission_migration() -> bool {
+        let Some(identity) = read_current_signing_identity() else { return false; };
+        let dir = crate::config::app_data_dir();
+        let previous = std::fs::read(dir.join("macos-permission-identity.json")).ok()
+            .and_then(|bytes| serde_json::from_slice::<MacPermissionMigration>(&bytes).ok());
+        let legacy = std::fs::read_to_string(dir.join("macos-adhoc-sig.txt")).ok();
+        // Releases predating the ad-hoc marker still have a saved user profile.
+        let legacy_identity = legacy.as_deref().or_else(||
+            EXISTING_INSTALLATION.load(Ordering::Acquire).then_some("legacy-installation"));
+        let status = get_macos_input_status();
+        let mut state = MacPermissionMigration::reconcile(&identity, previous.as_ref(), legacy_identity,
+            status.accessibility, status.input_monitoring);
+        let should_notify = state.pending && !state.notice_shown;
+        state.notice_shown |= should_notify;
+        let pending = state.pending;
+        save_permission_migration(&state);
+        if let Ok(mut guard) = PERMISSION_MIGRATION.lock() { *guard = Some(state); }
+        if should_notify {
+            std::thread::spawn(|| {
+                let language = crate::config::load_settings().language;
+                let text = |key| crate::i18n::t(&language, key);
+                let script = "on run argv\n display dialog (item 1 of argv) with title (item 2 of argv) buttons {item 3 of argv, item 4 of argv} default button (item 4 of argv) cancel button (item 3 of argv)\nend run";
+                match std::process::Command::new("osascript")
+                    .args(["-e", script, "--", &text("tray.mac_migration_body"), &text("tray.mac_migration_title"),
+                        &text("tray.mac_migration_later"), &text("tray.mac_migration_repair")]).output() {
+                    Ok(output) if output.status.success() => reset_and_request_macos_permissions(),
+                    // Cancellation retains the pending state and the tray repair entry.
+                    Ok(output) if String::from_utf8_lossy(&output.stderr).contains("(-128)") => {},
+                    _ => {
+                        if let Ok(mut guard) = PERMISSION_MIGRATION.lock() {
+                            if let Some(state) = guard.as_mut() {
+                                state.notice_shown = false;
+                                save_permission_migration(state);
+                            }
+                        }
+                    }
+                }
+            });
+        }
+        pending
+    }
+
+    /// User-requested repair. Keep permission grants that already work.
     pub fn reset_and_request_macos_permissions() {
+        static REPAIR_RUNNING: AtomicBool = AtomicBool::new(false);
+        if REPAIR_RUNNING.swap(true, Ordering::AcqRel) { return; }
         std::thread::spawn(|| {
-            run_tccutil_reset_all();
-            request_permissions_once();
-            open_macos_privacy_pane("accessibility");
+            let status = get_macos_input_status();
+            if status.accessibility && status.input_monitoring {
+                finish_permission_migration(true, true);
+            } else if let Err(message) = reset_missing_permissions() {
+                let escaped = message.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n");
+                let script = format!("display dialog \"{}\" with title \"KuroCat 授权修复\" buttons {{\"确定\"}}", escaped);
+                let _ = std::process::Command::new("osascript").args(["-e", &script]).spawn();
+            } else {
+                request_permissions_once();
+                open_macos_privacy_pane(if !status.accessibility { "accessibility" } else { "input_monitoring" });
+            }
             request_reconnect();
+            REPAIR_RUNNING.store(false, Ordering::Release);
         });
     }
 
     fn initialize_input_permissions() {
         static INITIALIZED: Once = Once::new();
         INITIALIZED.call_once(|| {
-            cleanup_stale_tcc_on_adhoc_upgrade();
-            request_permissions_once();
+            if !check_permission_migration() { request_permissions_once(); }
         });
     }
 
@@ -1826,6 +1891,7 @@ pub mod macos_hook {
 
             let ax_now = AXIsProcessTrusted();
             let listen_now = CGPreflightListenEventAccess();
+            finish_permission_migration(ax_now, listen_now);
             let ax_upgraded = !SNAPSHOT_AX.load(Ordering::Acquire) && ax_now;
             let listen_upgraded = !SNAPSHOT_LISTEN.load(Ordering::Acquire) && listen_now;
             let reconnect_requested = RECONNECT_REQUESTED.swap(false, Ordering::AcqRel);
@@ -1883,6 +1949,7 @@ pub mod macos_hook {
             unsafe {
                 let ax_ok = AXIsProcessTrusted();
                 let listen_ok = CGPreflightListenEventAccess();
+                finish_permission_migration(ax_ok, listen_ok);
                 if !ax_ok && !listen_ok {
                     TAP_PORT.store(std::ptr::null_mut(), Ordering::Release);
                     TAP_HAS_KEYBOARD.store(false, Ordering::Release);
@@ -2685,6 +2752,39 @@ mod tests {
     use super::*;
 
     #[test]
+    fn permission_migration_tracks_legacy_signed_and_completed_upgrades() {
+        let old = "cdhash:1111111111111111";
+        let signed = "identifier com.kurocat.pet and certificate leaf fixed";
+        let mut state = MacPermissionMigration::reconcile(signed, None, Some(old), false, false);
+        assert!(state.pending);
+        assert!(!state.notice_shown);
+        state.notice_shown = true;
+        let postponed = MacPermissionMigration::reconcile(signed, Some(&state), Some(old), false, false);
+        assert!(postponed.pending);
+        assert!(postponed.notice_shown);
+        let authorized = MacPermissionMigration::reconcile(signed, Some(&postponed), Some(old), true, false);
+        assert!(!authorized.pending);
+        let relaunched = MacPermissionMigration::reconcile(signed, Some(&authorized), Some(old), true, false);
+        assert!(!relaunched.pending);
+        // Later revocation is a permission choice, not another signing migration.
+        assert!(!MacPermissionMigration::reconcile(signed, Some(&authorized), Some(old), false, false).pending);
+        assert!(MacPermissionMigration::reconcile("other-certificate", Some(&authorized), Some(old), false, false).pending);
+    }
+
+    #[test]
+    fn permission_migration_preserves_usable_grants_and_recognizes_fresh_installs() {
+        let signed = "certificate fixed";
+        assert!(!MacPermissionMigration::reconcile(signed, None, None, false, false).pending);
+        assert!(MacPermissionMigration::reconcile(signed, None, Some("legacy-installation"), false, false).pending);
+        assert!(!MacPermissionMigration::reconcile(signed, None, Some("cdhash:old"), true, false).pending);
+        assert!(!MacPermissionMigration::reconcile(signed, None, Some("cdhash:old"), false, true).pending);
+        assert!(!MacPermissionMigration::reconcile("cdhash:old", None, Some("cdhash:old"), false, false).pending);
+        let state = MacPermissionMigration::reconcile(signed, None, Some("cdhash:old"), false, false);
+        let persisted = serde_json::to_string(&state).unwrap();
+        assert_eq!(serde_json::from_str::<MacPermissionMigration>(&persisted).unwrap(), state);
+    }
+
+    #[test]
     fn linux_evdev_maps_letters_digits_modifiers_and_numpad() {
         assert_eq!(linux_evdev_to_vk(1), Some(0x1B)); // Esc
         assert_eq!(linux_evdev_to_vk(2), Some(0x31)); // 1
@@ -2774,24 +2874,5 @@ mod tests {
         let dev_id = "Executable=/Applications/KuroCat.app/Contents/MacOS/KuroCat\n\
             designated => identifier \"com.kurocat.pet\" and anchor apple generic and certificate leaf[subject.OU] = \"ABCDE12345\"";
         assert_eq!(parse_macos_adhoc_cdhash(dev_id), None);
-    }
-
-    #[test]
-    fn stale_macos_tcc_auto_reset_triggers_only_once_per_adhoc_upgrade() {
-        let sig_old = "cdhash:1111111111111111";
-        let sig_new = "cdhash:2222222222222222";
-
-        // Developer ID app -> NEVER reset
-        assert!(!should_auto_reset_stale_macos_tcc(None, Some(sig_old), true, false, false));
-        // Both permissions already working -> NEVER reset
-        assert!(!should_auto_reset_stale_macos_tcc(Some(sig_new), Some(sig_old), true, true, true));
-        // Same binary relaunch -> NEVER loop-reset
-        assert!(!should_auto_reset_stale_macos_tcc(Some(sig_new), Some(sig_new), true, false, false));
-        // Upgraded from older ad-hoc binary & missing perms -> RESET once
-        assert!(should_auto_reset_stale_macos_tcc(Some(sig_new), Some(sig_old), true, false, true));
-        // Upgraded from legacy <= v5.1.0 (has settings.json, no marker yet) & missing perms -> RESET once
-        assert!(should_auto_reset_stale_macos_tcc(Some(sig_new), None, true, false, false));
-        // Brand-new fresh install (no settings.json, no marker) -> no stale entries to reset
-        assert!(!should_auto_reset_stale_macos_tcc(Some(sig_new), None, false, false, false));
     }
 }

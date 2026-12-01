@@ -404,12 +404,12 @@ export class AgentCompanionController {
     const seconds = Math.floor(elapsed / 1000);
     const width = window.innerWidth;
     const compact = width <= 180;
-    const compactTime = seconds < 100 ? `${seconds}秒` : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
-    const suffix = elapsed >= COMMAND_ELAPSED_START_MS ? (compact ? ` ${compactTime}` : ` · ${seconds} 秒`) : '';
-    const source = width >= 300 && Array.from(command.source ?? '').length < 12 ? command.source : undefined;
-    const availableCharacters = compact ? (width - 60) / 10 : (width - (source ? 174 : 98)) / 12;
-    const limit = Math.max(4, Math.min(18, Math.floor(availableCharacters)));
-    const caption = shortCommandCaption(command.caption, limit);
+    const minutes = Math.floor(seconds / 60);
+    const remainder = String(seconds % 60).padStart(2, '0');
+    const time = seconds < 60 ? `${seconds}秒` : compact ? `${minutes}:${remainder}` : `${minutes}分${remainder}秒`;
+    const suffix = elapsed >= COMMAND_ELAPSED_START_MS ? ` ${time}` : '';
+    const source = width >= 420 && Array.from(command.source ?? '').length < 12 ? command.source : undefined;
+    const caption = shortCommandCaption(command.caption, compact ? 4 : 18);
     this.showBubble(source, caption, 'working', compact, suffix);
     const next = elapsed < COMMAND_ELAPSED_START_MS ? COMMAND_ELAPSED_START_MS - elapsed
       : COMMAND_ELAPSED_STEP_MS - elapsed % COMMAND_ELAPSED_STEP_MS;
@@ -575,7 +575,25 @@ export class AgentCompanionController {
                 : tone === 'tool-error' ? '🛠️' : '🐾';
     el.dataset.tone = tone;
     const caption = tone === 'working' ? text.replace(TRAILING_CAPTION_PUNCTUATION, '') + '…' : text;
-    el.textContent = `${omitIcon ? '' : icon + ' '}${prefix}${caption}${suffix}`;
+    const label = el.ownerDocument.createElement('span');
+    label.className = 'agent-bubble-label';
+    label.textContent = `${prefix}${caption}`;
+    const children = [];
+    if (!omitIcon) {
+      const symbol = el.ownerDocument.createElement('span');
+      symbol.className = 'agent-bubble-icon';
+      symbol.textContent = icon + ' ';
+      children.push(symbol);
+    }
+    children.push(label);
+    if (suffix) {
+      const elapsed = el.ownerDocument.createElement('span');
+      elapsed.className = 'agent-bubble-elapsed';
+      elapsed.textContent = suffix;
+      children.push(elapsed);
+    }
+    el.replaceChildren(...children);
+    el.title = `${prefix}${caption}${suffix}`;
     showPetNotification(el);
   }
 

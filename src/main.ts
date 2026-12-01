@@ -1200,6 +1200,7 @@ async function bootstrap(): Promise<void> {
     const target = active3d && engine3d ? engine3d : engine;
     let oldCat: HTMLCanvasElement | null = null;
     let angryCat: HTMLCanvasElement | null = null;
+    let outgoingFrames: HTMLCanvasElement[] | null = null;
     if (changedBreed || changedView) catSwitch.cancel();
     if (changedBreed && animateCatSwitch) {
       const now = performance.now();
@@ -1211,6 +1212,7 @@ async function bootstrap(): Promise<void> {
         try {
           oldCat = target.captureSwitchFrame('rest');
           if (oldCat) angryCat = target.captureSwitchFrame('angry');
+          if (oldCat && angryCat) outgoingFrames = target.captureSwitchSequence('outgoing');
         } catch (error) {
           console.warn('Could not capture the outgoing cat:', error);
         }
@@ -1222,17 +1224,26 @@ async function bootstrap(): Promise<void> {
     }
     lastKnownLockState = settings.clickThroughLocked;
     syncMenuUI();
-    if (oldCat && angryCat && target === (active3d && engine3d ? engine3d : engine)) {
+    if (oldCat && angryCat && outgoingFrames && target === (active3d && engine3d ? engine3d : engine)) {
       try {
         const newCat = target.captureSwitchFrame('reach');
         if (newCat) {
+          const incomingFrames = target.captureSwitchSequence('incoming');
           target.triggerWakeDemo();
           target.setSwitchDeskOnly(true);
-          catSwitch.play(oldCat, angryCat, newCat, active3d, () => target.setSwitchDeskOnly(false));
+          target.stop();
+          catSwitch.play(oldCat, angryCat, newCat, active3d, () => {
+            target.setSwitchDeskOnly(false);
+            target.start();
+          },
+            { outgoing: outgoingFrames, incoming: incomingFrames });
         }
       } catch (error) {
         if (catSwitch.active) catSwitch.cancel();
-        else target.setSwitchDeskOnly(false);
+        else {
+          target.setSwitchDeskOnly(false);
+          target.start();
+        }
         console.warn('Could not animate the incoming cat:', error);
       }
     }

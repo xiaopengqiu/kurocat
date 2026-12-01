@@ -20,7 +20,14 @@ const { outputText } = ts.transpileModule(
 const { AgentCompanionController } = await import(`data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`);
 
 function companion(t, { is3d = false, width = 420 } = {}) {
-  const bubble = { dataset: {}, textContent: '', classList: new Set() };
+  const bubble = {
+    dataset: {}, textContent: '', classList: new Set(), children: [],
+    ownerDocument: { createElement: () => ({ className: '', textContent: '' }) },
+    replaceChildren(...children) {
+      this.children = children;
+      this.textContent = children.map(child => child.textContent).join('');
+    },
+  };
   bubble.classList.contains = bubble.classList.has;
   bubble.classList.remove = bubble.classList.delete;
   const reactions = [];
@@ -220,9 +227,9 @@ test('an arbitrary command holds one short caption and adds its real elapsed tim
   assert.ok(elapsed);
   advance(15_000);
   elapsed.cb();
-  assert.equal(bubble.textContent, caption + ' · 15 秒');
+  assert.equal(bubble.textContent, caption + ' 15秒');
   event('working', { command, text: '运行命令中…', textIsDefault: true });
-  assert.equal(bubble.textContent, caption + ' · 15 秒');
+  assert.equal(bubble.textContent, caption + ' 15秒');
 });
 
 test('only the matching command completion can clear the current command', t => {
@@ -267,7 +274,19 @@ test('a client display title takes priority and still gets a timer', t => {
   assert.match(bubble.textContent, /生成预览…$/);
   advance(15_000);
   [...timers.values()].find(timer => timer.ms === 15_000).cb();
-  assert.match(bubble.textContent, /生成预览… · 15 秒$/);
+  assert.match(bubble.textContent, /生成预览… 15秒$/);
+});
+
+test('elapsed time has its own layout element and changes to minutes without altering the caption', t => {
+  const { bubble, event, timers, advance } = companion(t, { width: 260 });
+  event('working', { command: { phase: 'start', id: 'long', displayTitle: '正在处理一个很长的命令展示标题' }, ttlMs: 300_000 });
+  const caption = bubble.children.find(child => child.className === 'agent-bubble-label').textContent;
+  advance(125_000);
+  [...timers.values()].find(timer => timer.ms === 15_000).cb();
+  assert.equal(bubble.children.find(child => child.className === 'agent-bubble-label').textContent, caption);
+  assert.equal(bubble.children.find(child => child.className === 'agent-bubble-elapsed').textContent, ' 2分05秒');
+  event('thinking');
+  assert.ok(!bubble.children.some(child => child.className === 'agent-bubble-elapsed'));
 });
 
 test('new commands can pick different playful captions without changing on repeated events', t => {
@@ -326,7 +345,7 @@ test('interrupting a turn clears its running timer and ignores late events until
   tick[1].cb();
   const scheduled = [...timers.values()].find(timer => timer.ms === 5_000);
   assert.ok(scheduled);
-  assert.match(bubble.textContent, /15 秒$/);
+  assert.match(bubble.textContent, /15秒$/);
   event('idle', { turn: { ...turn, interrupted: true } });
   assert.equal(controller.getStatus(), 'idle');
   assert.equal(timers.size, 0);

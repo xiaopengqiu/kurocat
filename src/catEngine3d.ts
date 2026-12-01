@@ -1,4 +1,4 @@
-import type { CatSwitchFrame } from './catSwitch';
+import { captureCatSwitchSequence, type CatSwitchFrame, type CatSwitchMotion, type CatSwitchRole } from './catSwitch';
 import * as THREE from 'three';
 import {
   resolveCatContour,
@@ -1810,11 +1810,20 @@ export class KuroCatEngine3D {
     if (!this.isContextLost()) this.renderer.render(this.scene, this.camera);
   }
 
-  public captureSwitchFrame(frame: CatSwitchFrame): HTMLCanvasElement | null {
+  public captureSwitchSequence(role: CatSwitchRole): HTMLCanvasElement[] {
+    try {
+      return captureCatSwitchSequence(role, (frame, motion) => this.captureSwitchFrame(frame, motion));
+    } finally {
+      if (!this.isContextLost()) this.renderer.render(this.scene, this.camera);
+    }
+  }
+
+  public captureSwitchFrame(frame: CatSwitchFrame, motion?: CatSwitchMotion): HTMLCanvasElement | null {
     if (this.isContextLost() || !this.canvas.width || !this.canvas.height) return null;
     const snapshot = document.createElement('canvas');
-    snapshot.width = this.canvas.width;
-    snapshot.height = this.canvas.height;
+    const scale = Math.min(1, 480 / Math.max(this.canvas.width, this.canvas.height));
+    snapshot.width = Math.round(this.canvas.width * scale);
+    snapshot.height = Math.round(this.canvas.height * scale);
     const ctx = snapshot.getContext('2d');
     if (!ctx) return null;
 
@@ -1828,20 +1837,34 @@ export class KuroCatEngine3D {
     const angerVisible = this.angerSprite.visible;
     const angerPosition = this.angerSprite.position.clone();
     const angerScale = this.angerSprite.scale.clone();
+    const head = { ...this.headRot };
+    const lean = this.bend.x;
+    const pivot = new THREE.Group();
+    const rootPosition = this.catRoot.position.clone();
+    const limbsPosition = this.catLimbs.position.clone();
     const reachingPaw = frame === 'reach' ? this.arms.find((arm) => arm.s < 0) : undefined;
-    const tailPoints = frame === 'angry' ? this.tailCurve.points.map((point) => point.clone()) : null;
+    const tailPoints = frame === 'angry' || motion ? this.tailCurve.points.map((point) => point.clone()) : null;
     try {
       for (const object of hiddenObjects) object.visible = false;
-      if (frame !== 'rest') {
+      if (motion) {
+        this.headRot.yaw += motion.headYaw;
+        this.headRot.roll += motion.headRoll;
+        this.bend.x += motion.lean;
+        this.deformCatBody();
+        for (const arm of this.arms) {
+          this.drawArm(arm, arm.s < 0 ? motion.leftPaw : motion.rightPaw, 0, false);
+        }
+      }
+      if (frame !== 'rest' || motion) {
         const angry = frame === 'angry';
         for (const eye of this.eyes) {
           eye.mesh.visible = true;
           eye.closedArc.visible = false;
           eye.squintSlit.visible = false;
-          eye.mat.uniforms.uCross.value = angry ? 1 : 0;
+          eye.mat.uniforms.uCross.value = motion?.anger ?? (angry ? 1 : 0);
         }
         for (const ear of this.ears) {
-          ear.group.rotation.z = -ear.s * (ear.tilt + (angry ? 0.61 : 0));
+          ear.group.rotation.z = -ear.s * (ear.tilt + 0.61 * (motion?.anger ?? (angry ? 1 : 0)));
         }
         this.angerSprite.visible = angry;
         if (angry) {
@@ -1851,14 +1874,33 @@ export class KuroCatEngine3D {
         }
       }
       if (tailPoints) {
-        bendTail(this.tailCurve.points, { elapsedMs: 255, durationMs: 980, strength: 0.95, direction: -1 });
+        bendTail(this.tailCurve.points, { elapsedMs: motion?.tailMs ?? 255,
+          durationMs: 1800, strength: motion?.tailStrength ?? 0.95, direction: -1 });
         this.drawTail();
       }
       if (reachingPaw) this.drawArm(reachingPaw, 0.49, 0, false);
+      if (motion) {
+        // Rotate the actual geometry, including the world-space limbs, around the hips.
+        pivot.position.copy(this.homePos);
+        pivot.rotation.y = motion.turn;
+        this.scene.add(pivot);
+        pivot.add(this.catRoot, this.catLimbs);
+        this.catRoot.position.sub(this.homePos);
+        this.catLimbs.position.sub(this.homePos);
+      }
       this.renderer.render(this.scene, this.camera);
-      ctx.drawImage(this.canvas, 0, 0);
+      ctx.drawImage(this.canvas, 0, 0, snapshot.width, snapshot.height);
       return snapshot;
     } finally {
+      if (motion) {
+        this.scene.add(this.catRoot, this.catLimbs);
+        this.catRoot.position.copy(rootPosition);
+        this.catLimbs.position.copy(limbsPosition);
+        this.scene.remove(pivot);
+        Object.assign(this.headRot, head);
+        this.bend.x = lean;
+        this.deformCatBody();
+      }
       hiddenObjects.forEach((object, i) => { object.visible = wasVisible[i]; });
       this.eyes.forEach((eye, i) => {
         eye.mesh.visible = eyeState[i].mesh;
@@ -1874,11 +1916,14 @@ export class KuroCatEngine3D {
         this.tailCurve.points.forEach((point, i) => point.copy(tailPoints[i]));
         this.drawTail();
       }
-      if (reachingPaw) {
+      if (reachingPaw || motion) {
         const pose = this.petGesture.pose(this.lastFrameMs);
-        this.drawArm(reachingPaw, pose.highFive?.side === 'left' ? pose.highFive.amount : 0, pose.recovery, this.isMousing());
+        for (const arm of this.arms) {
+          const side = arm.s < 0 ? 'left' : 'right';
+          this.drawArm(arm, pose.highFive?.side === side ? pose.highFive.amount : 0, pose.recovery, this.isMousing());
+        }
       }
-      this.renderer.render(this.scene, this.camera);
+      if (!motion) this.renderer.render(this.scene, this.camera);
     }
   }
 

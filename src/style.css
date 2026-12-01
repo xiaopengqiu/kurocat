@@ -1058,6 +1058,10 @@ html.win7-ulw-mode .floating-side-menu {
 
 /* AI Coding Companion floating status pill (always pointer-events: none so click-through is never affected) */
 .agent-bubble {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
   max-width: calc(100vw - 24px);
   padding: 4px 10px;
   border-radius: 999px;
@@ -1075,11 +1079,43 @@ html.win7-ulw-mode .floating-side-menu {
   animation: agentBubbleIn 0.18s ease-out;
 }
 
+.agent-bubble-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-bubble-icon,
+.agent-bubble-elapsed {
+  flex: 0 0 auto;
+}
+
+.agent-bubble-icon {
+  font-size: 12px;
+  line-height: 1;
+}
+
+.agent-bubble-elapsed {
+  padding-inline-start: 7px;
+  border-inline-start: 1px solid currentColor;
+  font-size: 10px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.78;
+}
+
 @media (max-width: 180px) {
   .agent-bubble {
     max-width: calc(100vw - 10px);
     padding-inline: 6px;
     font-size: 10px;
+    gap: 4px;
+  }
+
+  .agent-bubble-elapsed {
+    padding-inline-start: 4px;
+    font-size: 9px;
   }
 }
 
