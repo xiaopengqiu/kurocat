@@ -1,0 +1,78 @@
+src/catEngine3d.ts
+  s_cf81f22f71dfa9::t_af4f810fcbc184 1864,1867
+  s_cf81f22f71dfa9::t_b5c1bc9ce3cccb 1,1813,1819-1821,1824-1826,1840-1844,1846,1849-1858,1877-1878,1882-1890,1892,1895-1903,1919,1921-1924
+  s_cf81f22f71dfa9::t_7027113bf2264e 1814-1818,1926
+src/main.ts
+  s_cf81f22f71dfa9::t_8e99a7f5346e60 1234-1238,1243-1246
+  s_cf81f22f71dfa9::t_e75feac37fcf16 1203,1215,1227,1231,1239
+locales/ko-KR.json
+  s_cf81f22f71dfa9::t_c9c9d76bca219d 146-149
+  s_cf81f22f71dfa9::t_c15f6024ee2f66 151
+locales/en-US.json
+  s_cf81f22f71dfa9::t_c9c9d76bca219d 146-149
+  s_cf81f22f71dfa9::t_c15f6024ee2f66 151
+src-tauri/src/lib.rs
+  s_cf81f22f71dfa9::t_f93c14ece30977 2766-2768
+locales/zh-CN.json
+  s_cf81f22f71dfa9::t_c9c9d76bca219d 146-149
+  s_cf81f22f71dfa9::t_c15f6024ee2f66 151
+src/style.css
+  s_cf81f22f71dfa9::t_e8e672294860b5 1061-1064,1082-1107,1113-1118
+src/catEngine.ts
+  s_cf81f22f71dfa9::t_105f549bca46ad 2499,2503
+  s_cf81f22f71dfa9::t_228c852fdc0e45 1,2467-2471,2484,2488-2497,2504-2505
+  s_cf81f22f71dfa9::t_de22ebe7b22d8c 2474-2476,2479
+locales/zh-TW.json
+  s_cf81f22f71dfa9::t_c9c9d76bca219d 146-149
+  s_cf81f22f71dfa9::t_c15f6024ee2f66 151
+tests/agent-companion.test.mjs
+  s_cf81f22f71dfa9::t_9e1eba6c6d87b7 23-30,230,232,277,348
+  s_cf81f22f71dfa9::t_e1fd1b72355508 280-289
+  s_cf81f22f71dfa9::t_bac04c9f4d8c0c 278-279
+src/agentCompanion.ts
+  s_cf81f22f71dfa9::t_7d4c07c3ea7631 407-412,578-596
+obs.html
+  s_cf81f22f71dfa9::t_e572718006d8d3 31-34,57-58,60-63
+locales/ja-JP.json
+  s_cf81f22f71dfa9::t_c9c9d76bca219d 146-149
+  s_cf81f22f71dfa9::t_c15f6024ee2f66 151
+src-tauri/src/input_hook.rs
+  s_cf81f22f71dfa9::t_bcd4d878a9eb73 1332,1338,1344-1348,1351-1355,1357-1360,1363-1384,1386,1388-1393,1397,1399-1406,1413,1417-1425,1427,1430,1432-1433,1435-1438,1440-1445,1447,1454
+  s_cf81f22f71dfa9::t_1e081312532f27 1894,1952
+  s_cf81f22f71dfa9::t_4aa5fc92c0a4fc 2754-2777,2779-2786
+  s_cf81f22f71dfa9::t_74012db2582cd8 1407-1412
+  s_cf81f22f71dfa9::t_894fa1dac1d27d 1270-1274
+  s_cf81f22f71dfa9::t_ab22a121010bf9 1414-1416,1439
+  s_cf81f22f71dfa9::t_8e5b89678b5f83 2778
+  s_cf81f22f71dfa9::t_197b384f526fb8 858-882,890,901,1136
+  s_cf81f22f71dfa9::t_2448a390383334 1137-1142,1394-1396,1398
+  s_cf81f22f71dfa9::t_c15f6024ee2f66 889
+tests/cat-switch.test.mjs
+  s_cf81f22f71dfa9::t_96418833ed829e 16
+  s_cf81f22f71dfa9::t_c22b049703141d 10,14-15,17-41
+  s_cf81f22f71dfa9::t_9c1fcf618c65e7 42
+src/catSwitch.ts
+  s_cf81f22f71dfa9::t_633e326a04b0a3 14,63
+  s_cf81f22f71dfa9::t_9bddd6cb062aa5 30
+  s_cf81f22f71dfa9::t_78cc2105455a5c 33
+  s_cf81f22f71dfa9::t_2f263a8950e2a6 1,4-13,15-16,24-29,34-37,39,43-54,56-62,64-81,98,119-126,129-130
+  s_cf81f22f71dfa9::t_2e3d2f219f6794 38
+  s_cf81f22f71dfa9::t_a0c2bbe167f888 104-105,117-118,127-128
+  s_cf81f22f71dfa9::t_6783d9b07a79f5 55
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "ab136e3f19b9c9b1d6536934b4b8a243f0e4a2a2",
+  "prompts": {},
+  "sessions": {
+    "s_cf81f22f71dfa9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a216dd-1586-7912-a029-67b51b18cd63",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "裕琦 <qiuxiaopeng.qxp@antgroup.com>"
+    }
+  }
+}
