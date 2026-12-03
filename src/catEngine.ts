@@ -1,3 +1,5 @@
+import { holidayRuntime, holidayReducedMotion, type HolidayFrame } from './holiday';
+import { drawHolidayOutfit, drawHolidayScene } from './holiday2d';
 import { captureCatSwitchSequence, type CatSwitchFrame, type CatSwitchMotion, type CatSwitchRole } from './catSwitch';
 import {
   KEYBOARD_KEYS_65,
@@ -992,6 +994,7 @@ export class KuroCatEngine {
     this.isCross = false;
     this.annoy = 0;
     this.petGesture.tap(now, direction, sleepy ? 420 : 0);
+    if (!holidayReducedMotion?.matches) holidayRuntime.interact(performance.now());
   }
 
   public highFive(side: PawSide): void {
@@ -2515,7 +2518,12 @@ export class KuroCatEngine {
     }
   }
 
+  private holidayFrame: HolidayFrame = { theme: 'none', effects: 'light', reveal: 1, burst: 0, age: 0, sway: 0 };
+
   private render(ctx = this.ctx, catOnly = false): void {
+    if (!catOnly) this.holidayFrame = holidayRuntime.frame(performance.now(), new Date(), {
+      interacting: this.petEnergy > 0.3, quiet: this.privacyMode || this.catBreed === 'dafeiyu', reducedMotion: holidayReducedMotion?.matches,
+    });
     const cw = this.canvas.width;
     const ch = this.canvas.height;
     ctx.clearRect(0, 0, cw, ch);
@@ -2563,6 +2571,11 @@ export class KuroCatEngine {
 
       // Layer 4.5: Alive cat comic FX (anger 💢 mark, tail-slam starburst & dust puffs, sleepy Zzz bubbles)
       this.drawCatAliveFx(ctx, performance.now(), breath, !catOnly);
+    }
+
+    if (!catOnly) {
+      const hip = this.spinePoint(.96, breath);
+      drawHolidayScene(ctx, this.holidayFrame, hip.x, hip.y + 8);
     }
 
     // Layer 5: Organic bouncing 3D keycap bubbles & crisp mouse click badges
@@ -3377,6 +3390,7 @@ export class KuroCatEngine {
     // 6) Expressive eyes (lemon-chartreuse for Black Cat / luminous sapphire-blue for Ragdoll!)
     this.drawEyes(ctx, wShift, -1);
     this.drawHeadphonesFront(ctx);
+    drawHolidayOutfit(ctx, this.holidayFrame, this.headsetSpring.x > 0.1);
 
     ctx.restore(); // end head
 
@@ -5230,6 +5244,7 @@ export class KuroCatEngine {
 
     this.drawCustomEyes(ctx, s, wShift, -1);
     this.drawHeadphonesFront(ctx);
+    drawHolidayOutfit(ctx, this.holidayFrame, this.headsetSpring.x > 0.1, hwScale);
 
     ctx.restore();
     ctx.restore();

@@ -8,7 +8,7 @@ const { outputText: notificationJs } = ts.transpileModule(notificationSource, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020 },
 });
 const notificationModule = `data:text/javascript;base64,${Buffer.from(notificationJs).toString('base64')}`;
-const { showPetNotification } = await import(notificationModule);
+const { showPetNotification, setUpdateNotificationText } = await import(notificationModule);
 
 const source = readFileSync(new URL('../src/agentCompanion.ts', import.meta.url), 'utf8');
 const { outputText } = ts.transpileModule(
@@ -330,6 +330,36 @@ test('working captions receive exactly one ellipsis before any elapsed time', t 
   assert.match(bubble.textContent, /正在检查…$/);
   event('working', { text: '运行命令中…', textIsDefault: true });
   assert.match(bubble.textContent, /运行命令中…$/);
+});
+
+test('all AI status captions keep the client name separate from the message and use a bounded status marker', t => {
+  const { event, bubble } = companion(t);
+  for (const status of ['working', 'thinking', 'waiting', 'done', 'error', 'idle']) {
+    event(status, { source: 'A very long third-party client name', text: '这是一条需要完整阅读的状态提示', textIsDefault: false });
+    assert.equal(bubble.children.find(child => child.className === 'agent-bubble-source')?.textContent, 'A very long third-party client name · ');
+    const label = bubble.children.find(child => child.className === 'agent-bubble-label');
+    assert.ok(label.textContent.startsWith('这是一条'));
+    assert.equal(bubble.children.find(child => child.className === 'agent-bubble-icon')?.textContent, '');
+  }
+});
+
+test('small windows reserve space for the message in thinking, waiting, completion, and error states', t => {
+  const { event, bubble } = companion(t, { width: 180 });
+  for (const status of ['thinking', 'waiting', 'done', 'error']) {
+    event(status, { source: 'VeryLongClientName', text: '当前状态提示', textIsDefault: false });
+    assert.ok(!bubble.children.some(child => child.className === 'agent-bubble-source'));
+    assert.equal(bubble.children.find(child => child.className === 'agent-bubble-label').textContent, '当前状态提示');
+  }
+});
+
+test('download progress has a separate slot and stale percentages disappear on later notices', t => {
+  const { bubble } = companion(t);
+  setUpdateNotificationText(bubble, '⏳ 正在下载一个名字非常长的客户端安装包', 73);
+  assert.equal(bubble.children.find(child => child.className === 'update-toast-progress').textContent, '73%');
+  assert.equal(bubble.children.find(child => child.className === 'update-toast-message').textContent, '正在下载一个名字非常长的客户端安装包');
+  setUpdateNotificationText(bubble, '正在验证安装包');
+  assert.ok(!bubble.children.some(child => child.className === 'update-toast-progress'));
+  assert.equal(bubble.textContent, '正在验证安装包');
 });
 
 test('interrupting a turn clears its running timer and ignores late events until the next turn', t => {

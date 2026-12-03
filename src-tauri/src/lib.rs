@@ -561,6 +561,8 @@ fn update_settings(
     patch.render_mode = config::normalize_render_mode(&patch.render_mode);
     patch.collar_color = config::normalize_collar_color(&patch.collar_color);
     patch.headphone_mode = config::normalize_headphone_mode(&patch.headphone_mode);
+    patch.holiday_mode = config::normalize_holiday_mode(&patch.holiday_mode);
+    patch.holiday_effects = config::normalize_holiday_effects(&patch.holiday_effects);
     patch.fps_cap = config::normalize_fps_cap(patch.fps_cap);
     patch.idle_delay_seconds = config::normalize_idle_delay_seconds(patch.idle_delay_seconds);
     patch.language = config::normalize_language(&patch.language);

@@ -1,5 +1,7 @@
+import { bindHolidayControls, syncHolidayControls } from './holidayPreferences';
+import { holidayRuntime, type HolidayPreferences, type HolidayTheme } from './holiday';
 import './style.css';
-import { showPetNotification } from './petNotifications';
+import { showPetNotification, setUpdateNotificationText } from './petNotifications';
 import { CAT_SWITCH_MS, CatSwitchAnimation } from './catSwitch';
 import { bindIdleControls, syncIdleControls } from './idlePreferences';
 import { idleDelaySeconds, isPetTap, type PawSide } from './petInteraction';
@@ -36,7 +38,7 @@ import {
 type DesktopRenderMode = '2d' | '3d';
 type HeadphoneMode = 'auto' | 'on' | 'off';
 
-interface AppSettings {
+interface AppSettings extends HolidayPreferences {
   x: number | null;
   y: number | null;
   scale: number;
@@ -483,8 +485,10 @@ function updateScaleSliderVisual(scaleVal: number): void {
 
 function syncMenuUI(): void {
   syncIdleControls(settings);
+  holidayRuntime.configure(settings);
   setActiveLocale(settings.language, resolvedBackendLocale);
   applyDomTranslations();
+  syncHolidayControls(settings);
 
   const setCheck = (id: string, on: boolean) => {
     const el = document.getElementById(id);
@@ -929,6 +933,7 @@ function showUpdateToast(
     busy?: boolean;
     passive?: boolean;
     kind?: 'update' | 'transient';
+    percent?: number | null;
   } = {},
 ): void {
   if (toastAutoHideTimer !== null) {
@@ -936,7 +941,7 @@ function showUpdateToast(
     toastAutoHideTimer = null;
   }
   currentToastKind = options.kind ?? 'transient';
-  updateToastTextEl.textContent = text;
+  setUpdateNotificationText(updateToastTextEl, text, options.percent);
   btnToastInstallEl.classList.toggle('hidden', !options.showInstall);
   btnToastInstallEl.disabled = Boolean(options.busy);
   btnToastUnlockEl.classList.toggle('hidden', !options.showUnlock);
@@ -994,8 +999,7 @@ function handleUpdateProgressEvent(ev: UpdateProgressEvent, fromManual = false):
       updateBusy = true;
       const percent = ev.stage === 'downloading' && ev.percent != null ? `${ev.percent}%` : '';
       setUpdateHint(percent || ev.message, 'ready');
-      const label = percent ? `${percent} · ${ev.message}` : ev.message;
-      showUpdateToast(`⏳ ${label}`, { busy: true, passive: true, kind: 'transient' });
+      showUpdateToast(ev.message, { busy: true, passive: true, kind: 'transient', percent: ev.stage === 'downloading' ? ev.percent : null });
       break;
     }
     case 'error':
@@ -1061,6 +1065,11 @@ async function triggerManualUpdateCheck(): Promise<void> {
 
 async function bootstrap(): Promise<void> {
   bindIdleControls(() => settings, applySettingsPatch);
+  bindHolidayControls(applySettingsPatch, theme => { holidayRuntime.preview(theme); closeContextMenu(); });
+  await listen<HolidayTheme>('holiday-preview', event => holidayRuntime.preview(event.payload));
+  window.setInterval(() => syncHolidayControls(settings), 60000);
+  // Wait for persisted preferences before showing an automatic outfit.
+  holidayRuntime.configure({ holidayMode: 'off' });
   engine.start();
 
   // Hide Windows-only desktop shortcut button on macOS
@@ -1157,7 +1166,7 @@ async function bootstrap(): Promise<void> {
       latestUpdateInfo?.hasUpdate &&
       !updateBusy
     ) {
-      updateToastTextEl.textContent = formatAvailableUpdateText(latestUpdateInfo.latestVersion);
+      setUpdateNotificationText(updateToastTextEl, formatAvailableUpdateText(latestUpdateInfo.latestVersion));
     }
   });
 

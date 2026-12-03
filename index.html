@@ -71,6 +71,30 @@
           <button class="kb-pill" data-collar="green" data-i18n="menu.collar_green" type="button">绿</button>
         </div>
       </div>
+      <div class="menu-scale-row holiday-settings" id="holiday-row">
+        <span class="menu-scale-label" data-i18n="menu.holiday_label">节日装扮</span>
+        <div class="holiday-options">
+          <label for="holiday-mode" data-i18n="menu.holiday_outfit">装扮</label>
+          <select id="holiday-mode">
+            <option value="auto" data-i18n="menu.holiday_auto">跟随节日</option>
+            <option value="christmas" data-i18n="menu.holiday_keep_christmas">保持圣诞装扮</option>
+            <option value="lunar-new-year" data-i18n="menu.holiday_keep_lunar">保持春节装扮</option>
+            <option value="off" data-i18n="menu.holiday_off">关闭</option>
+          </select>
+          <label for="holiday-effects" data-i18n="menu.holiday_effects">氛围效果</label>
+          <select id="holiday-effects">
+            <option value="light" data-i18n="menu.holiday_light">轻量</option>
+            <option value="full" data-i18n="menu.holiday_full">完整</option>
+            <option value="off" data-i18n="menu.holiday_effects_off">仅装扮</option>
+          </select>
+        </div>
+        <div class="kb-pills">
+          <button class="kb-pill" data-holiday-preview="christmas" data-i18n="menu.holiday_preview_christmas" type="button">试穿圣诞装</button>
+          <button class="kb-pill" data-holiday-preview="lunar-new-year" data-i18n="menu.holiday_preview_lunar" type="button">试穿春节装</button>
+        </div>
+        <span class="holiday-hint" data-i18n="menu.holiday_hint">试穿 10 秒后恢复。雪花与金色碎光仅短暂出现，无节日音效。</span>
+        <span class="holiday-status" id="holiday-status" aria-live="polite"></span>
+      </div>
       <div class="menu-scale-row" id="headphone-row">
         <span class="menu-scale-label" data-i18n="menu.headphone_label">电竞耳机</span>
         <div class="render-mode-pills">

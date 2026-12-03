@@ -1,3 +1,5 @@
+import { holidayRuntime, holidayReducedMotion } from './holiday';
+import { Holiday3D } from './holiday3d';
 import { captureCatSwitchSequence, type CatSwitchFrame, type CatSwitchMotion, type CatSwitchRole } from './catSwitch';
 import * as THREE from 'three';
 import {
@@ -581,6 +583,7 @@ export class KuroCatEngine3D {
   private readonly headsetMicLedMat = new THREE.MeshBasicMaterial({ color: '#52f7d4' });
   private readonly sHeadset = new Spring1D(0, 5.4, 0.70);
   private headsetOn = false;
+  private holidayDecor: Holiday3D | null = null;
   private readonly collarGroup = new THREE.Group();
   private readonly collarMat: THREE.MeshBasicMaterial;
   private readonly bellGroup = new THREE.Group();
@@ -1794,6 +1797,7 @@ export class KuroCatEngine3D {
     this.isCross = false;
     this.annoy = 0;
     this.petGesture.tap(performance.now(), direction, sleepy ? 420 : 0);
+    if (!holidayReducedMotion?.matches) holidayRuntime.interact(performance.now());
   }
 
   public highFive(side: PawSide): void {
@@ -1827,7 +1831,7 @@ export class KuroCatEngine3D {
     const ctx = snapshot.getContext('2d');
     if (!ctx) return null;
 
-    const hiddenObjects = [this.desk.deskGroup, ...this.popups.map((p) => p.sprite), ...this.fxList.map((fx) => fx.sprite)];
+    const hiddenObjects = [...(this.holidayDecor ? [this.holidayDecor.scenery] : []), this.desk.deskGroup, ...this.popups.map((p) => p.sprite), ...this.fxList.map((fx) => fx.sprite)];
     const wasVisible = hiddenObjects.map((object) => object.visible);
     const eyeState = this.eyes.map((eye) => ({
       mesh: eye.mesh.visible, closed: eye.closedArc.visible, squint: eye.squintSlit.visible,
@@ -1851,6 +1855,7 @@ export class KuroCatEngine3D {
         this.headRot.roll += motion.headRoll;
         this.bend.x += motion.lean;
         this.deformCatBody();
+        this.placeHeadAndCollar();
         for (const arm of this.arms) {
           this.drawArm(arm, arm.s < 0 ? motion.leftPaw : motion.rightPaw, 0, false);
         }
@@ -1900,6 +1905,7 @@ export class KuroCatEngine3D {
         Object.assign(this.headRot, head);
         this.bend.x = lean;
         this.deformCatBody();
+        this.placeHeadAndCollar();
       }
       hiddenObjects.forEach((object, i) => { object.visible = wasVisible[i]; });
       this.eyes.forEach((eye, i) => {
@@ -2957,6 +2963,13 @@ export class KuroCatEngine3D {
     // Deform one-piece body+head smoothly & sync headMount + optional collar!
     this.deformCatBody();
     this.placeHeadAndCollar();
+
+    const holiday = holidayRuntime.frame(performance.now(), new Date(), {
+      interacting: petActive, quiet: this.privacyMode, reducedMotion: holidayReducedMotion?.matches,
+    });
+    if (holiday.theme !== 'none' && !this.holidayDecor) this.holidayDecor = new Holiday3D(this.headMount, this.catRoot, this.scene);
+    this.holidayDecor?.update(holiday, this.bend, this.headsetOn, this.headRot.roll, this.currentContour.headWidth, Boolean(holidayReducedMotion?.matches || this.privacyMode), this.radiusAtY(1.26));
+    this.collarGroup.visible = holiday.theme === 'none' && this.collarId !== 'none';
 
     // 5b) Smooth drop-on gaming headset animation + reactive KuroCat-lime/cyan RGB earcup glow!
     const hsVal = clamp(this.sHeadset.step(this.headsetOn ? 1 : 0, dt), 0, 1.18);

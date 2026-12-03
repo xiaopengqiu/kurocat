@@ -1,3 +1,5 @@
+import './notificationStyles.css';
+import { holidayRuntime, type HolidayPreferences } from './holiday';
 import {
   DEFAULT_TAIL_KEY_IDS,
   KuroCatEngine,
@@ -13,7 +15,7 @@ import type { CollarColorId, KuroCatEngine3D } from './catEngine3d';
 type ObsRenderMode = '2d' | '3d';
 type ObsHeadphoneMode = 'auto' | 'on' | 'off';
 
-interface ObsAppSettings {
+interface ObsAppSettings extends HolidayPreferences {
   scale?: number;
   showKeyBubbles?: boolean;
   catBreed?: string;
@@ -184,6 +186,7 @@ function syncObs3D(
 }
 
 function applyState(): void {
+  holidayRuntime.configure(currentSettings);
   const breedId = overrideBreed || currentSettings.catBreed || 'black';
   const activeCat = catList.find((c) => c.id === breedId) ?? catList[0];
   const layout: KeyboardLayoutId =

@@ -561,29 +561,24 @@ export class AgentCompanionController {
     const el = this.bubbleEl;
     if (!el) return;
     const prefix = source && source !== 'AI' && source !== 'MCP' ? `${source} · ` : '';
-    const icon =
-      tone === 'working'
-        ? '💻'
-        : tone === 'thinking'
-          ? '🧠'
-          : tone === 'waiting'
-            ? '⏳'
-            : tone === 'done'
-              ? '✅'
-              : tone === 'error'
-                ? '💢'
-                : tone === 'tool-error' ? '🛠️' : '🐾';
     el.dataset.tone = tone;
     const caption = tone === 'working' ? text.replace(TRAILING_CAPTION_PUNCTUATION, '') + '…' : text;
     const label = el.ownerDocument.createElement('span');
     label.className = 'agent-bubble-label';
-    label.textContent = `${prefix}${caption}`;
+    label.textContent = caption;
     const children = [];
     if (!omitIcon) {
       const symbol = el.ownerDocument.createElement('span');
       symbol.className = 'agent-bubble-icon';
-      symbol.textContent = icon + ' ';
+      // A CSS-sized status dot avoids platform emoji glyphs overhanging the message.
+      symbol.textContent = '';
       children.push(symbol);
+    }
+    if (prefix && window.innerWidth >= 420) {
+      const client = el.ownerDocument.createElement('span');
+      client.className = 'agent-bubble-source';
+      client.textContent = prefix;
+      children.push(client);
     }
     children.push(label);
     if (suffix) {

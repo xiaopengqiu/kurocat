@@ -1,0 +1,274 @@
+.pet-notifications {
+  position: fixed;
+  top: 8px;
+  left: 0;
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+  z-index: 9998;
+}
+
+.update-toast {
+  pointer-events: auto;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  min-width: 0;
+  max-width: calc(100vw - 20px);
+  padding: 6px 8px 6px 11px;
+  border-radius: 14px;
+  background: rgba(20, 22, 28, 0.92);
+  border: 1px solid rgba(200, 245, 56, 0.5);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);
+  backdrop-filter: blur(12px);
+  color: #f4f6f8;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 11.5px;
+  line-height: 1.45;
+  animation: notificationAppear 0.18s ease-out;
+}
+
+.update-toast.passive {
+  pointer-events: none;
+}
+
+.update-toast.hidden {
+  display: none;
+}
+
+.update-toast-text {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 140px;
+  min-width: 0;
+  max-width: 100%;
+  font-weight: 500;
+}
+
+.update-toast-message,
+.agent-bubble-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  overflow: hidden;
+}
+
+.update-toast-progress {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  color: #e9ff9b;
+}
+
+.update-toast-btn {
+  flex: 0 0 auto;
+  border: none;
+  border-radius: 999px;
+  background: #c8f538;
+  color: #111214;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3.5px 9px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.12s ease, filter 0.12s ease;
+}
+
+.update-toast-btn:hover {
+  filter: brightness(1.06);
+  transform: translateY(-0.5px);
+}
+
+.update-toast-btn:disabled {
+  opacity: 0.65;
+  cursor: default;
+  transform: none;
+}
+
+.update-toast-btn.secondary {
+  background: rgba(255, 255, 255, 0.14);
+  color: #f3f4f6;
+}
+
+.update-toast-btn.hidden {
+  display: none;
+}
+
+.update-toast-close {
+  flex: 0 0 auto;
+  border: none;
+  background: transparent;
+  color: rgba(230, 234, 240, 0.65);
+  font-size: 14px;
+  line-height: 1;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.update-toast-close.hidden {
+  display: none;
+}
+
+.update-toast-close:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+
+@media (max-width: 260px) {
+  .pet-notifications {
+    top: 6px;
+  }
+
+  .update-toast {
+    gap: 4px;
+    max-width: calc(100vw - 10px);
+    padding: 3.5px 5px 3.5px 7px;
+    font-size: 10px;
+  }
+
+  .update-toast-text {
+    flex-basis: 100%;
+  }
+
+  .update-toast-btn {
+    font-size: 9.5px;
+    padding: 2px 6px;
+  }
+
+  .update-toast-close {
+    width: 15px;
+    height: 15px;
+    font-size: 12px;
+  }
+}
+
+/* AI Coding Companion floating status pill (always pointer-events: none so click-through is never affected) */
+.agent-bubble {
+  width: max-content;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: calc(100vw - 24px);
+  padding: 4px 10px;
+  box-sizing: border-box;
+  border-radius: 14px;
+  background: rgba(20, 22, 28, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #f2f4f8;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.45;
+  pointer-events: none;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.34);
+  animation: notificationAppear 0.18s ease-out;
+}
+
+.agent-bubble-source {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 90px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0.7;
+  font-size: 10px;
+}
+
+.agent-bubble-icon {
+  flex: 0 0 6px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.8;
+}
+
+.agent-bubble-elapsed {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  padding-inline-start: 7px;
+  border-inline-start: 1px solid currentColor;
+  font-size: 10px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.78;
+}
+
+@media (max-width: 180px) {
+  .agent-bubble {
+    max-width: calc(100vw - 10px);
+    padding-inline: 6px;
+    font-size: 10px;
+    gap: 4px;
+  }
+
+  .agent-bubble-elapsed {
+    padding-inline-start: 4px;
+    font-size: 9px;
+  }
+}
+
+.agent-bubble.hidden {
+  display: none;
+}
+
+.agent-bubble[data-tone='working'] {
+  border-color: rgba(200, 245, 56, 0.65);
+  color: #e9ff9b;
+}
+
+.agent-bubble[data-tone='thinking'] {
+  border-color: rgba(114, 196, 255, 0.65);
+  color: #cdeaff;
+}
+
+.agent-bubble[data-tone='waiting'],
+.agent-bubble[data-tone='tool-error'] {
+  border-color: rgba(255, 191, 71, 0.78);
+  color: #ffe09e;
+}
+
+.agent-bubble[data-tone='done'] {
+  border-color: rgba(110, 231, 154, 0.78);
+  color: #c7ffd9;
+}
+
+.agent-bubble[data-tone='error'] {
+  border-color: rgba(255, 102, 102, 0.8);
+  color: #ffc5c5;
+}
+
+@keyframes notificationAppear {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (max-width: 419px) {
+  .agent-bubble-source { display: none; }
+}
+
+@media (max-width: 180px) {
+  .agent-bubble-icon { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agent-bubble, .update-toast { animation: none; }
+}

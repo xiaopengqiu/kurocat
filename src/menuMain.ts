@@ -1,7 +1,9 @@
+import { bindHolidayControls, syncHolidayControls } from './holidayPreferences';
+import { type HolidayPreferences } from './holiday';
 import './style.css';
 import { bindIdleControls, syncIdleControls } from './idlePreferences';
 import { invoke } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
+import { emitTo, listen } from '@tauri-apps/api/event';
 import { DEFAULT_TAIL_KEY_IDS, type KeyboardOrientation, type TailKeyMode } from './catEngine';
 import { DEFAULT_BUILTIN_CATS, type CatSkinConfig } from './catSkins';
 import type { KeyboardLayoutId } from './keyboardLayout';
@@ -14,7 +16,7 @@ import {
   t,
 } from './i18n';
 
-interface AppSettings {
+interface AppSettings extends HolidayPreferences {
   x: number | null;
   y: number | null;
   scale: number;
@@ -200,6 +202,7 @@ function syncUI(): void {
   syncIdleControls(settings);
   setActiveLocale(settings.language, resolvedBackendLocale);
   applyDomTranslations();
+  syncHolidayControls(settings);
 
   const setCheck = (id: string, on: boolean) => {
     const el = document.getElementById(id);
@@ -487,6 +490,8 @@ async function triggerManualUpdateCheck(): Promise<void> {
 
 async function bootstrap(): Promise<void> {
   bindIdleControls(() => settings, applySettingsPatch);
+  bindHolidayControls(applySettingsPatch, theme => { void emitTo('main', 'holiday-preview', theme); });
+  window.setInterval(() => syncHolidayControls(settings), 60000);
   if (isMacPlatform()) {
     const shortcutBtn = document.getElementById('btn-desktop-shortcut');
     if (shortcutBtn) shortcutBtn.classList.add('hidden');

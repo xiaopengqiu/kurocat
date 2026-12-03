@@ -68,6 +68,31 @@ pub fn normalize_headphone_mode(raw: &str) -> String {
     }
 }
 
+pub fn default_holiday_mode() -> String {
+    "auto".to_string()
+}
+
+pub fn default_holiday_effects() -> String {
+    "light".to_string()
+}
+
+pub fn normalize_holiday_mode(raw: &str) -> String {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "off" => "off".into(),
+        "christmas" => "christmas".into(),
+        "lunar-new-year" => "lunar-new-year".into(),
+        _ => default_holiday_mode(),
+    }
+}
+
+pub fn normalize_holiday_effects(raw: &str) -> String {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "off" => "off".into(),
+        "full" => "full".into(),
+        _ => default_holiday_effects(),
+    }
+}
+
 pub fn default_fps_cap() -> u16 {
     0
 }
@@ -215,6 +240,10 @@ pub struct AppSettings {
     pub collar_color: String,
     #[serde(default = "default_headphone_mode")]
     pub headphone_mode: String,
+    #[serde(default = "default_holiday_mode")]
+    pub holiday_mode: String,
+    #[serde(default = "default_holiday_effects")]
+    pub holiday_effects: String,
     #[serde(default = "default_fps_cap")]
     pub fps_cap: u16,
     #[serde(default = "default_idle_delay_seconds")]
@@ -254,6 +283,8 @@ impl Default for AppSettings {
             render_mode: default_render_mode(),
             collar_color: default_collar_color(),
             headphone_mode: default_headphone_mode(),
+            holiday_mode: default_holiday_mode(),
+            holiday_effects: default_holiday_effects(),
             fps_cap: default_fps_cap(),
             idle_delay_seconds: default_idle_delay_seconds(),
             idle_animations_enabled: default_idle_animations_enabled(),
@@ -302,6 +333,8 @@ pub fn load_settings() -> AppSettings {
             parsed.render_mode = normalize_render_mode(&parsed.render_mode);
             parsed.collar_color = normalize_collar_color(&parsed.collar_color);
             parsed.headphone_mode = normalize_headphone_mode(&parsed.headphone_mode);
+            parsed.holiday_mode = normalize_holiday_mode(&parsed.holiday_mode);
+            parsed.holiday_effects = normalize_holiday_effects(&parsed.holiday_effects);
             parsed.fps_cap = normalize_fps_cap(parsed.fps_cap);
             parsed.idle_delay_seconds = normalize_idle_delay_seconds(parsed.idle_delay_seconds);
             parsed.language = normalize_language(&parsed.language);
@@ -574,6 +607,27 @@ mod tests {
         assert_eq!(parsed.tail_key_ids, default_tail_key_ids());
         assert_eq!(parsed.idle_delay_seconds, 15);
         assert!(parsed.idle_animations_enabled);
+        assert_eq!(parsed.holiday_mode, "auto");
+        assert_eq!(parsed.holiday_effects, "light");
+    }
+
+    #[test]
+    fn holiday_preferences_round_trip_and_normalize() {
+        let settings = AppSettings {
+            holiday_mode: "lunar-new-year".into(),
+            holiday_effects: "off".into(),
+            ..AppSettings::default()
+        };
+        let json = serde_json::to_value(&settings).unwrap();
+        assert_eq!(json["holidayMode"], "lunar-new-year");
+        assert_eq!(json["holidayEffects"], "off");
+        let parsed: AppSettings = serde_json::from_value(json).unwrap();
+        assert_eq!(parsed.holiday_mode, "lunar-new-year");
+        assert_eq!(parsed.holiday_effects, "off");
+        assert_eq!(normalize_holiday_mode(" CHRISTMAS "), "christmas");
+        assert_eq!(normalize_holiday_mode("invalid"), "auto");
+        assert_eq!(normalize_holiday_effects(" FULL "), "full");
+        assert_eq!(normalize_holiday_effects("invalid"), "light");
     }
 
     #[test]
