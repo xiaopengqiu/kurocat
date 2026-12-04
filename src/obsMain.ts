@@ -144,6 +144,7 @@ function syncObs3D(
       engine.resize();
       engine.start();
       active3d = false;
+      obsAgentCompanion.refreshTarget();
     }
     return;
   }
@@ -165,6 +166,7 @@ function syncObs3D(
       engine3d.resize();
       engine3d.start();
       active3d = true;
+      obsAgentCompanion.refreshTarget();
     }
     return;
   }
@@ -236,6 +238,7 @@ function handleInput(p: InputEvent): void {
       else engine.onKeyUp(p.vk);
       break;
     case 'mouseMove':
+      obsAgentCompanion.notifyRealUserInput();
       if (active3d && engine3d) {
         engine3d.onGlobalMouseMove(p.nx, p.ny);
         engine3d.onWindowCursor(p.nx, p.ny, false);
@@ -245,6 +248,7 @@ function handleInput(p: InputEvent): void {
       }
       break;
     case 'mouseDown':
+      obsAgentCompanion.notifyRealUserInput();
       if (active3d && engine3d) engine3d.onMouseDown(p.button);
       else engine.onMouseDown(p.button);
       break;
@@ -253,6 +257,7 @@ function handleInput(p: InputEvent): void {
       else engine.onMouseUp(p.button);
       break;
     case 'mouseWheel':
+      obsAgentCompanion.notifyRealUserInput();
       if (active3d && engine3d) engine3d.onMouseWheel();
       else engine.onMouseWheel();
       break;

@@ -139,6 +139,92 @@ export function bendTail(points: TailPoint[], swing: TailSwing, weight = 1): voi
 
 export const TASK_FATIGUE_MS = 1600;
 
+export type TaskMotionPose = {
+  lookDown: number; headRoll: number; wrist: number; side: PawSide; settle: number;
+  attention: number; acknowledge: number;
+};
+
+/** Cosmetic motion only: never infers progress or emits keyboard/mouse input. */
+export class TaskMotion {
+  private working = false;
+  private waiting = false;
+  private waitingAt = -Infinity;
+  private acknowledgedAt = -Infinity;
+  private nextAt = Infinity;
+  private actionAt = -Infinity;
+  private stoppedAt = -Infinity;
+  private pausedUntil = 0;
+  private kind = -1;
+  private side: PawSide = 'left';
+
+  constructor(private readonly random = Math.random) {}
+
+  setWorking(active: boolean, now: number): void {
+    if (active) this.setWaiting(false, now);
+    if (active === this.working) return;
+    this.working = active;
+    this.actionAt = this.stoppedAt = -Infinity;
+    this.nextAt = active ? now + 12000 + this.random() * 6000 : Infinity;
+  }
+
+  setWaiting(active: boolean, now: number): void {
+    if (active === this.waiting) return;
+    if (active) this.setWorking(false, now);
+    this.waiting = active;
+    this.waitingAt = active ? now : -Infinity;
+    this.acknowledgedAt = -Infinity;
+  }
+
+  acknowledgeWaiting(now: number): boolean {
+    if (!this.waiting) return false;
+    if (now - this.acknowledgedAt >= 1800) this.acknowledgedAt = now;
+    this.pausedUntil = now;
+    return true;
+  }
+
+  pause(now: number): void {
+    this.pausedUntil = now + 1800;
+    this.actionAt = this.stoppedAt = -Infinity;
+    if (this.working) this.nextAt = now + 12000 + this.random() * 6000;
+  }
+
+  interrupt(now: number): void {
+    this.setWaiting(false, now);
+    this.setWorking(false, now);
+    // The key/click that cancelled the task must not suppress its entire short exit motion.
+    this.pausedUntil = now;
+    this.stoppedAt = now;
+  }
+
+  pose(now: number, suppressed = false): TaskMotionPose {
+    const rest: TaskMotionPose = { lookDown: 0, headRoll: 0, wrist: 0, side: this.side, settle: 0, attention: 0, acknowledge: 0 };
+    if (suppressed) this.pause(now);
+    if (suppressed || now < this.pausedUntil) return rest;
+    if (this.waiting) {
+      const age = now - this.acknowledgedAt;
+      return { ...rest, attention: smoothUnit((now - this.waitingAt) / 500),
+        acknowledge: smoothUnit(age / 220) * smoothUnit((950 - age) / 420) };
+    }
+    if (this.working && now >= this.nextAt) {
+      this.kind = (this.kind + 1 + Math.floor(this.random() * 2)) % 3;
+      this.side = this.side === 'left' ? 'right' : 'left';
+      this.actionAt = now;
+      this.nextAt = now + 18000 + this.random() * 10000;
+    }
+    const age = now - this.actionAt;
+    const amount = smoothUnit(age / 450) * smoothUnit((2100 - age) / 600);
+    const stopAge = now - this.stoppedAt;
+    const settle = smoothUnit(stopAge / 300) * smoothUnit((1300 - stopAge) / 650);
+    return {
+      lookDown: (this.kind === 0 ? amount : amount * 0.3) + settle * 0.6,
+      headRoll: this.kind === 1 ? amount * (this.side === 'left' ? -0.075 : 0.075) : 0,
+      wrist: this.kind === 2 ? amount * (0.8 + Math.sin(age / 120) * 0.2) : 0,
+      side: this.side, settle,
+      attention: 0, acknowledge: 0,
+    };
+  }
+}
+
 export function taskFatiguePose(elapsedMs: number): { slump: number; breath: number; eyelids: number } {
   return {
     slump: smoothUnit(elapsedMs / 560) * smoothUnit((TASK_FATIGUE_MS - elapsedMs) / 540),
@@ -159,6 +245,8 @@ type Accent = typeof ACCENTS[number];
 export class PetGesture {
   private tapAt = -Infinity;
   private tapDirection = 0;
+  private tapStrength = 1;
+  private tapCount = 0;
   private strokeAt = -Infinity;
   private strokeStart = -Infinity;
   private strokeDirection = 0;
@@ -178,9 +266,12 @@ export class PetGesture {
 
   tap(now: number, direction: number, delayMs = 0): void {
     if (now - this.tapAt < TAP_MS) return;
+    this.tapCount = now - this.tapAt > 3000 ? 0 : this.tapCount + 1;
+    this.tapStrength = 1 / (1 + this.tapCount * 0.35);
+    this.clearHighFiveInvitation();
     this.tapAt = now + delayMs;
     this.tapDirection = direction;
-    this.startTailSwing(this.tapAt, 1150, 0.70, direction);
+    this.startTailSwing(this.tapAt, 1150, 0.70 * this.tapStrength, direction);
   }
 
   highFive(now: number, side: PawSide): void {
@@ -210,13 +301,15 @@ export class PetGesture {
   }
 
   stroke(now: number, direction: number): void {
+    this.clearHighFiveInvitation();
     if (now - this.strokeAt > STROKE_GAP_MS) {
       this.strokeStart = now;
       this.accented = false;
     }
     this.strokeDirection = Math.max(-1, Math.min(1, direction));
     this.strokeAt = now;
-    if (!this.accented && now - this.strokeStart >= 900) {
+    if ((!this.accented && now - this.strokeStart >= 900) ||
+        (this.accented && now - this.accentAt >= 3000)) {
       const choices = ACCENTS.filter((kind) => kind !== this.accent);
       this.accent = choices[Math.floor(this.random() * choices.length)];
       this.accented = true;
@@ -233,11 +326,14 @@ export class PetGesture {
 
   pose(now: number): {
     tap: number; lean: number; tail: TailSwing | null; ear: number; recovery: number;
+    contentment: number; look: number;
     highFive: { side: PawSide; amount: number } | null;
   } {
     const tapPhase = (now - this.tapAt) / TAP_MS;
-    const tap = tapPhase > 0 && tapPhase < 1 ? Math.sin(tapPhase * Math.PI) : 0;
-    const stroke = Math.max(0, 1 - Math.max(0, now - this.strokeAt) / STROKE_GAP_MS);
+    const tap = tapPhase > 0 && tapPhase < 1 ? Math.sin(tapPhase * Math.PI) * this.tapStrength : 0;
+    const stroke = 1 - smoothUnit(Math.max(0, now - this.strokeAt) / 1200);
+    const contentment = Number.isFinite(this.strokeStart)
+      ? stroke * smoothUnit((this.strokeAt - this.strokeStart) / 1200) : 0;
     const accentPhase = (now - this.accentAt) / ACCENT_MS;
     const accent = accentPhase > 0 && accentPhase < 1 ? Math.sin(accentPhase * Math.PI) : 0;
     const elapsedMs = now - this.tailAt;
@@ -256,6 +352,8 @@ export class PetGesture {
         : offerHeight > 0 ? { side: this.offerSide, amount: offerHeight } : null,
       recovery,
       tap,
+      contentment,
+      look: this.tapDirection * tap * 0.65 + this.strokeDirection * contentment * 0.35,
       lean: this.tapDirection * tap + this.strokeDirection * stroke * (this.accent === 'rub' ? 1 + 0.5 * accent : 1),
       tail,
       ear: this.accent === 'ear' && accent > 0 ? Math.sin(accentPhase * 2 * Math.PI) * accent : 0,
@@ -267,5 +365,7 @@ export class PetGesture {
     this.tailSweep = null;
     this.clearHighFiveInvitation();
     this.recoveryAt = -Infinity;
+    this.strokeStart = -Infinity;
+    this.tapCount = 0;
   }
 }

@@ -1,6 +1,6 @@
 .pet-notifications {
   position: fixed;
-  top: 8px;
+  top: 0;
   left: 0;
   right: 0;
   display: flex;
@@ -51,8 +51,7 @@
   font-weight: 500;
 }
 
-.update-toast-message,
-.agent-bubble-label {
+.update-toast-message {
   flex: 1 1 auto;
   min-width: 0;
   display: -webkit-box;
@@ -132,7 +131,7 @@
 
 @media (max-width: 260px) {
   .pet-notifications {
-    top: 6px;
+    top: 0;
   }
 
   .update-toast {
@@ -163,10 +162,10 @@
   width: max-content;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   min-width: 0;
-  max-width: calc(100vw - 24px);
-  padding: 4px 10px;
+  max-width: calc(100vw - 12px);
+  padding: 3px 8px;
   box-sizing: border-box;
   border-radius: 14px;
   background: rgba(20, 22, 28, 0.94);
@@ -175,10 +174,18 @@
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
   font-size: 11.5px;
   font-weight: 600;
-  line-height: 1.45;
+  line-height: 1.35;
   pointer-events: none;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.34);
   animation: notificationAppear 0.18s ease-out;
+}
+
+.agent-bubble-label {
+  flex: 0 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .agent-bubble-source {
@@ -204,7 +211,7 @@
 .agent-bubble-elapsed {
   flex: 0 0 auto;
   white-space: nowrap;
-  padding-inline-start: 7px;
+  padding-inline-start: 5px;
   border-inline-start: 1px solid currentColor;
   font-size: 10px;
   font-weight: 500;

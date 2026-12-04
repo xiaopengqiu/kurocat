@@ -39,6 +39,11 @@ export interface AgentCompanionTarget {
   triggerTaskRecovery?(): void;
   triggerTaskCompletion?(tired: boolean, invite: boolean): boolean;
   clearTaskCompletion?(): void;
+  setTaskWorking?(active: boolean): void;
+  setTaskWaiting?(active: boolean): void;
+  pauseTaskMotion?(): void;
+  triggerTaskInterrupted?(): void;
+  shouldPauseAutoTyping?(): boolean;
   triggerTailPatDemo?(): void;
 }
 
@@ -118,6 +123,8 @@ export class AgentCompanionController {
   private readonly interruptedTurns = new Map<string, number>();
   private visibleTurn: { scope: string; id?: string } | null = null;
   private completionTarget: AgentCompanionTarget | null = null;
+  private activityTarget: AgentCompanionTarget | null = null;
+  private lastInvitationAt = -Infinity;
   private runningCommand: RunningCommand | null = null;
   private recoveryBubble: { source: string; text: string; until: number } | null = null;
 
@@ -132,6 +139,8 @@ export class AgentCompanionController {
   public setPrivacyMode(active: boolean): void {
     this.privacyPaused = Boolean(active);
     if (this.privacyPaused) {
+      this.activeStatus = 'idle';
+      this.setTaskWorking(false);
       this.turnTimings.clear();
       this.runningCommand = null;
       this.clearTtlTimer();
@@ -144,6 +153,7 @@ export class AgentCompanionController {
 
   /** Pause synthetic coding keystrokes briefly so the user's real keyboard/mouse always wins. */
   public notifyRealUserInput(): void {
+    this.activityTarget?.pauseTaskMotion?.();
     if (!this.autoTyping) return;
     this.realUserInputUntil = performance.now() + 1800;
     this.releaseAllVirtualKeys();
@@ -187,7 +197,10 @@ export class AgentCompanionController {
         this.recoveryBubble = null;
         this.activeStatus = 'idle';
         this.stopAutoTyping();
+        const interruptedTarget = this.activityTarget ?? this.getTarget();
+        this.setTaskWorking(false);
         this.clearCompletion();
+        interruptedTarget?.triggerTaskInterrupted?.();
         this.hideBubble();
         return;
       }
@@ -233,6 +246,9 @@ export class AgentCompanionController {
       this.recoveryBubble = null;
     }
     const target = this.getTarget();
+    if (ev.kind === 'status' && status === 'thinking') target?.pauseTaskMotion?.();
+    if (ev.kind !== 'bubble') this.setTaskWorking(ev.kind === 'status' && status === 'working',
+      ev.kind === 'status' && status === 'waiting');
     const is3d = this.is3DTarget();
     const ttl = Math.max(1200, Math.min(300_000, ev.ttlMs ?? 6500));
 
@@ -284,7 +300,7 @@ export class AgentCompanionController {
         const startedCommand = ev.command?.phase === 'start';
         const workingText = startedCommand
           ? shortCommandCaption(customText || ev.command?.displayTitle, 18) || this.pickCaption('command')
-          : ev.text || '写代码中…';
+          : ev.text || '正在处理中…';
         if (startedCommand) {
           this.runningCommand = {
             key: commandKey, scope: sourceKey, source: ev.source, caption: workingText,
@@ -337,7 +353,7 @@ export class AgentCompanionController {
       }
       case 'waiting': {
         this.stopAutoTyping();
-        target?.triggerCuriousDemo(is3d ? 4.2 : 4200);
+        if (!target?.setTaskWaiting) target?.triggerCuriousDemo(is3d ? 4.2 : 4200);
         this.showBubble(ev.source, ev.text || '等你确认操作', 'waiting');
         this.scheduleTtlClear(ev.ttlMs ?? 90_000);
         if (ev.sound !== false && this.allowSound()) {
@@ -347,13 +363,16 @@ export class AgentCompanionController {
       }
       case 'done': {
         const elapsed = turn?.stage === 'working' ? now - turn.at : 0;
-        const tired = is3d && elapsed >= LONG_TASK_MS && elapsed <= MAX_TURN_AGE_MS;
+        const longTask = elapsed >= LONG_TASK_MS && elapsed <= MAX_TURN_AGE_MS;
+        const tired = is3d && longTask;
         this.turnTimings.set(sourceKey, { id: turnId ?? turn?.id, stage: 'done', at: now });
         this.recentErrors.delete(sourceKey);
         this.stopAutoTyping();
         let invited = false;
         if (target?.triggerTaskCompletion) {
-          invited = target.triggerTaskCompletion(tired, this.allowHighFive());
+          invited = target.triggerTaskCompletion(tired,
+            longTask && now - this.lastInvitationAt >= 5 * 60_000 && this.allowHighFive());
+          if (invited) this.lastInvitationAt = now;
           this.completionTarget = target;
         } else if (target?.triggerHappyDemo) {
           target.triggerHappyDemo(is3d ? 2.8 : 2800);
@@ -362,7 +381,7 @@ export class AgentCompanionController {
         }
         const caption = invited ? (tired ? '歇口气再击掌' : '点爪击掌') : '任务完成';
         this.showBubble(window.innerWidth <= 180 ? undefined : ev.source, customText || caption, 'done');
-        this.scheduleTtlClear(ev.ttlMs ?? 6_500);
+        this.scheduleTtlClear(ev.ttlMs ?? (invited ? (tired ? 5800 : 4200) : 6500));
         if (ev.sound !== false && this.allowSound()) {
           this.playNoticeThrottled('done');
         }
@@ -425,6 +444,26 @@ export class AgentCompanionController {
   private clearCompletion(): void {
     this.completionTarget?.clearTaskCompletion?.();
     this.completionTarget = null;
+  }
+
+  private setTaskWorking(active: boolean, waiting = false): void {
+    const target = active || waiting ? this.getTarget() : null;
+    if (this.activityTarget !== target) {
+      this.activityTarget?.setTaskWorking?.(false);
+      this.activityTarget?.setTaskWaiting?.(false);
+    }
+    this.activityTarget = target;
+    target?.setTaskWorking?.(active);
+    target?.setTaskWaiting?.(waiting);
+  }
+
+  /** Transfer the current state without replaying events, resetting clocks or completing the task. */
+  public refreshTarget(): void {
+    if (this.privacyPaused) return;
+    if (this.activityTarget && this.activityTarget !== this.getTarget()) {
+      this.releaseAllVirtualKeys(this.activityTarget);
+    }
+    this.setTaskWorking(this.activeStatus === 'working', this.activeStatus === 'waiting');
   }
 
   private pickCaption(kind: CaptionKind): string {
@@ -499,12 +538,12 @@ export class AgentCompanionController {
     this.releaseAllVirtualKeys();
   }
 
-  private releaseAllVirtualKeys(): void {
+  private releaseAllVirtualKeys(previousTarget?: AgentCompanionTarget): void {
     for (const id of this.releaseTimers) {
       window.clearTimeout(id);
     }
     this.releaseTimers.clear();
-    const target = this.getTarget();
+    const target = previousTarget ?? this.getTarget();
     for (const vk of this.heldVirtualVks) {
       target?.onKeyUp(vk);
     }
@@ -521,12 +560,13 @@ export class AgentCompanionController {
       if (!this.autoTyping) return;
 
       const now = performance.now();
-      if (this.privacyPaused || now < this.realUserInputUntil) {
+      const target = this.getTarget();
+      if (this.privacyPaused || now < this.realUserInputUntil || target?.shouldPauseAutoTyping?.()) {
+        this.releaseAllVirtualKeys();
         this.scheduleNextVirtualKey(260);
         return;
       }
 
-      const target = this.getTarget();
       if (target) {
         const vk = CODING_VKS[Math.floor(Math.random() * CODING_VKS.length)];
         target.onKeyDown(vk, false);
@@ -584,7 +624,7 @@ export class AgentCompanionController {
     if (suffix) {
       const elapsed = el.ownerDocument.createElement('span');
       elapsed.className = 'agent-bubble-elapsed';
-      elapsed.textContent = suffix;
+      elapsed.textContent = suffix.trim();
       children.push(elapsed);
     }
     el.replaceChildren(...children);
@@ -616,6 +656,7 @@ export class AgentCompanionController {
       this.recoveryBubble = null;
       this.runningCommand = null;
       this.activeStatus = 'idle';
+      this.setTaskWorking(false);
       this.stopAutoTyping();
       this.hideBubble();
     }, ms);
@@ -626,6 +667,7 @@ export class AgentCompanionController {
   }
 
   public dispose(): void {
+    this.setTaskWorking(false);
     this.recentErrors.clear();
     this.turnTimings.clear();
     this.interruptedTurns.clear();

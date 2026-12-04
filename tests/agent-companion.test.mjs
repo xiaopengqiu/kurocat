@@ -31,6 +31,7 @@ function companion(t, { is3d = false, width = 420 } = {}) {
   bubble.classList.contains = bubble.classList.has;
   bubble.classList.remove = bubble.classList.delete;
   const reactions = [];
+  const activities = [];
   const target = {
     onKeyDown() {}, onKeyUp() {}, triggerSleepDemo() {},
     triggerCrossDemo: () => reactions.push('angry'),
@@ -42,7 +43,11 @@ function companion(t, { is3d = false, width = 420 } = {}) {
       return invite;
     },
     clearTaskCompletion: () => reactions.push('clear completion'),
+    setTaskWorking: active => activities.push(active ? 'working' : 'stopped'),
+    pauseTaskMotion: () => activities.push('yield'),
+    triggerTaskInterrupted: () => activities.push('收工'),
   };
+  let currentTarget = target;
   t.mock.method(Math, 'random', () => 0);
   const before = globalThis.window;
   let now = 1_000;
@@ -55,13 +60,13 @@ function companion(t, { is3d = false, width = 420 } = {}) {
     clearTimeout(id) { timers.delete(id); },
   };
   const controller = new AgentCompanionController({
-    bubbleEl: bubble, getTarget: () => target, is3DTarget: () => is3d, allowSound: () => false, allowHighFive: () => true,
+    bubbleEl: bubble, getTarget: () => currentTarget, is3DTarget: () => is3d, allowSound: () => false, allowHighFive: () => true,
   });
   t.after(() => { controller.dispose(); globalThis.window = before; });
   const event = (status, props = {}) => controller.handleEvent({
     kind: 'status', status, source: 'Codex', autoType: false, ...props,
   });
-  return { bubble, reactions, event, timers, controller, advance: ms => { now += ms; } };
+  return { bubble, reactions, activities, target, setTarget: value => { currentTarget = value; }, event, timers, controller, advance: ms => { now += ms; } };
 }
 
 test('tool errors are curious and a subsequent task failure is still shown', t => {
@@ -125,10 +130,10 @@ test('another source working and a completed task do not imply recovery', t => {
   const { bubble, event } = companion(t);
   event('error', { errorKind: 'task' });
   event('working', { source: 'Other' });
-  assert.match(bubble.textContent, /Other · 写代码中/);
+  assert.match(bubble.textContent, /Other · 正在处理中/);
   event('done');
   event('working');
-  assert.match(bubble.textContent, /Codex · 写代码中/);
+  assert.match(bubble.textContent, /Codex · 正在处理中/);
 });
 
 
@@ -184,7 +189,7 @@ test('only the turn started in the completing session can earn a tired 3D finish
   event('working', { turn: { sessionId: 'short', start: true } });
   event('done', { turn: { sessionId: 'short' } });
   assert.equal(reactions.at(-1), 'happy');
-  assert.match(bubble.textContent, /击掌/);
+  assert.match(bubble.textContent, /任务完成/);
   event('done', { turn: { sessionId: 'long' } });
   assert.equal(reactions.at(-1), 'tired');
   event('done', { turn: { sessionId: 'long' } });
@@ -227,9 +232,9 @@ test('an arbitrary command holds one short caption and adds its real elapsed tim
   assert.ok(elapsed);
   advance(15_000);
   elapsed.cb();
-  assert.equal(bubble.textContent, caption + ' 15秒');
+  assert.equal(bubble.textContent, caption + '15秒');
   event('working', { command, text: '运行命令中…', textIsDefault: true });
-  assert.equal(bubble.textContent, caption + ' 15秒');
+  assert.equal(bubble.textContent, caption + '15秒');
 });
 
 test('only the matching command completion can clear the current command', t => {
@@ -265,7 +270,7 @@ test('a very small pet window leaves room for the action and elapsed time', t =>
   event('working', { command: { id: 'opaque', phase: 'start' } });
   advance(25_000);
   [...timers.values()].find(timer => timer.ms === 15_000).cb();
-  assert.equal(bubble.textContent, '命令执行… 25秒');
+  assert.equal(bubble.textContent, '命令执行…25秒');
 });
 
 test('a client display title takes priority and still gets a timer', t => {
@@ -274,7 +279,7 @@ test('a client display title takes priority and still gets a timer', t => {
   assert.match(bubble.textContent, /生成预览…$/);
   advance(15_000);
   [...timers.values()].find(timer => timer.ms === 15_000).cb();
-  assert.match(bubble.textContent, /生成预览… 15秒$/);
+  assert.match(bubble.textContent, /生成预览…15秒$/);
 });
 
 test('elapsed time has its own layout element and changes to minutes without altering the caption', t => {
@@ -284,7 +289,7 @@ test('elapsed time has its own layout element and changes to minutes without alt
   advance(125_000);
   [...timers.values()].find(timer => timer.ms === 15_000).cb();
   assert.equal(bubble.children.find(child => child.className === 'agent-bubble-label').textContent, caption);
-  assert.equal(bubble.children.find(child => child.className === 'agent-bubble-elapsed').textContent, ' 2分05秒');
+  assert.equal(bubble.children.find(child => child.className === 'agent-bubble-elapsed').textContent, '2分05秒');
   event('thinking');
   assert.ok(!bubble.children.some(child => child.className === 'agent-bubble-elapsed'));
 });
@@ -302,7 +307,7 @@ test('new commands can pick different playful captions without changing on repea
 test('completion copy avoids sentence punctuation ahead of narrow-window truncation', t => {
   const { bubble, event, advance } = companion(t, { is3d: true });
   event('done');
-  assert.match(bubble.textContent, /点爪击掌$/);
+  assert.match(bubble.textContent, /任务完成$/);
   assert.doesNotMatch(bubble.textContent, /[。.…]/);
   event('thinking', { turn: { start: true } });
   advance(120_000);
@@ -408,4 +413,101 @@ test('interrupting another session or tool does not clear the foreground command
   assert.ok(bubble.classList.has('hidden'));
   event('working', { turn: { sessionId: 'foreground', turnId: 'new' }, command: { phase: 'start', id: 'retry' } });
   assert.equal(controller.getStatus(), 'working');
+});
+
+test('task motions follow generic states, yield to real input, and stop at timeout or privacy', t => {
+  const { event, activities, controller, timers } = companion(t);
+  event('working', { source: 'Other Client' });
+  assert.equal(activities.at(-1), 'working');
+  controller.notifyRealUserInput();
+  assert.equal(activities.at(-1), 'yield');
+  [...timers.values()].find(timer => timer.ms === 45000).cb();
+  assert.equal(activities.at(-1), 'stopped');
+  event('working');
+  event('waiting');
+  assert.equal(activities.at(-1), 'stopped');
+  event('working');
+  controller.setPrivacyMode(true);
+  assert.equal(activities.at(-1), 'stopped');
+});
+
+test('only a foreground explicit interruption plays the收工 motion', t => {
+  const { event, activities, controller } = companion(t);
+  event('working', { turn: { sessionId: 'a', turnId: '1', start: true } });
+  event('idle', { turn: { sessionId: 'b', interrupted: true } });
+  assert.deepEqual(activities, ['working']);
+  event('idle', { turn: { sessionId: 'a', turnId: '1', interrupted: true } });
+  assert.deepEqual(activities, ['working', 'stopped', '收工']);
+  assert.equal(controller.getStatus(), 'idle');
+  event('working', { turn: { sessionId: 'a', turnId: '2', start: true } });
+  assert.equal(activities.at(-1), 'working');
+});
+
+test('invitations need a known long task and have a five-minute cooldown', t => {
+  const { event, advance, bubble } = companion(t);
+  event('done');
+  assert.doesNotMatch(bubble.textContent, /击掌/);
+  for (let i = 0; i < 3; i++) {
+    event('working', { turn: { start: true, turnId: String(i) } });
+    advance(i === 2 ? 180000 : 120000);
+    event('done', { turn: { turnId: String(i) } });
+    if (i === 1) assert.doesNotMatch(bubble.textContent, /击掌/);
+    else assert.match(bubble.textContent, /击掌/);
+  }
+});
+
+test('clients or render targets without task-motion support keep the ordinary status fallback', t => {
+  const { target, event, bubble } = companion(t);
+  delete target.setTaskWorking;
+  delete target.pauseTaskMotion;
+  delete target.triggerTaskInterrupted;
+  event('working', { source: 'Unknown client' });
+  assert.match(bubble.textContent, /正在处理中/);
+  assert.doesNotThrow(() => event('idle', { source: 'Unknown client', turn: { interrupted: true } }));
+});
+
+test('synthetic typing yields throughout a pet gesture and resumes afterward', t => {
+  const { target, event, timers } = companion(t);
+  let gestures = true, presses = 0;
+  target.shouldPauseAutoTyping = () => gestures;
+  target.onKeyDown = () => presses++;
+  event('working', { autoType: true });
+  [...timers.values()].find(timer => timer.ms === 40).cb();
+  assert.equal(presses, 0);
+  gestures = false;
+  [...timers.values()].find(timer => timer.ms === 260).cb();
+  assert.ok(presses > 0);
+});
+
+test('explicit waiting holds attention until continuation, timeout or privacy, without finishing the task', t => {
+  const { target, controller, event, timers } = companion(t);
+  const waiting=[];target.setTaskWaiting=active=>waiting.push(active);
+  event('working');event('waiting');
+  assert.equal(waiting.at(-1),true);assert.equal(controller.getStatus(),'waiting');
+  [...timers.values()].find(timer=>timer.ms===90000).cb();
+  assert.equal(waiting.at(-1),false);
+  event('waiting');event('thinking');assert.equal(waiting.at(-1),false);
+  event('waiting');controller.setPrivacyMode(true);assert.equal(waiting.at(-1),false);
+});
+
+test('changing the render target transfers the active task and releases the old virtual keys without restarting the timer', t => {
+  const { target, setTarget, controller, event, timers, bubble } = companion(t);
+  const released=[],states=[];target.onKeyUp=vk=>released.push(vk);
+  event('working',{autoType:true,command:{phase:'start',id:'same'}});
+  [...timers.values()].find(timer=>timer.ms===40).cb();
+  const before=bubble.textContent;
+  const next={...target,setTaskWorking: active=>states.push(active),onKeyUp:()=>assert.fail('old key released on new target')};
+  setTarget(next);controller.refreshTarget();
+  assert.ok(released.length>0);assert.equal(states.at(-1),true);
+  assert.equal(controller.getStatus(),'working');assert.equal(bubble.textContent,before);
+  event('waiting');next.setTaskWaiting=active=>states.push(active?'waiting':'not waiting');
+  controller.refreshTarget();assert.equal(states.at(-1),'waiting');
+});
+
+test('changing cats after privacy does not revive a stale task or waiting state', t => {
+  const { event, controller, activities } = companion(t);
+  event('working');controller.setPrivacyMode(true);controller.setPrivacyMode(false);
+  controller.refreshTarget();
+  assert.equal(activities.at(-1),'stopped');
+  assert.equal(controller.getStatus(),'idle');
 });

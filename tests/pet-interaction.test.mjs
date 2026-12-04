@@ -7,9 +7,33 @@ const source = new URL('../src/petInteraction.ts', import.meta.url);
 const { outputText } = ts.transpileModule(readFileSync(source, 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020 },
 });
-const { idleDelaySeconds, SleepTransition, PetGesture, isPetTap, bendTail, pawSideAt, isWakeBurst, gentleWakeAmount, taskFatiguePose } = await import(
+const { TaskMotion, idleDelaySeconds, SleepTransition, PetGesture, isPetTap, bendTail, pawSideAt, isWakeBurst, gentleWakeAmount, taskFatiguePose } = await import(
   `data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`
 );
+
+test('task fidgets are infrequent, yield to interaction and resume without replaying missed actions', () => {
+  const motion = new TaskMotion(() => 0);
+  motion.setWorking(true, 0);
+  assert.equal(motion.pose(11999).lookDown, 0);
+  motion.pose(12000);
+  assert.ok(motion.pose(12600).lookDown > 0);
+  assert.equal(motion.pose(12601, true).lookDown, 0);
+  assert.equal(motion.pose(13000).lookDown, 0);
+  motion.setWorking(false, 14000);
+  assert.equal(motion.pose(30000).lookDown, 0);
+});
+
+test('interrupting produces one bounded收工 motion and a new task cancels it', () => {
+  const motion = new TaskMotion(() => 0);
+  motion.pause(90);
+  motion.interrupt(100);
+  assert.ok(motion.pose(600).settle > 0);
+  motion.setWorking(true, 700);
+  assert.equal(motion.pose(800).settle, 0);
+  motion.interrupt(1000);
+  assert.equal(motion.pose(2500).settle, 0);
+  assert.equal(motion.pose(50000).lookDown, 0);
+});
 
 test('desktop idle defaults to 15 seconds and saved settings stay bounded', () => {
   assert.equal(idleDelaySeconds(undefined, false), 15);
@@ -44,7 +68,7 @@ test('a pat has a short directional response with a tail motion', () => {
   assert.equal(gesture.pose(1000).lean, 0);
 });
 
-test('a continuous stroke follows direction and adds only one accent', () => {
+test('a short continuous stroke follows direction and adds only one accent', () => {
   const gesture = new PetGesture(() => 0);
   gesture.stroke(0, -1);
   assert.ok(gesture.pose(30).lean < 0);
@@ -53,7 +77,7 @@ test('a continuous stroke follows direction and adds only one accent', () => {
   assert.ok(gesture.pose(2000).tail);
   assert.equal(gesture.pose(3000).tail, null);
   assert.ok(gesture.pose(2000).lean > 0);
-  assert.equal(gesture.pose(2700).lean, 0);
+  assert.equal(gesture.pose(3300).lean, 0);
 });
 
 test('a held or moved press cannot be classified as a pat', () => {
@@ -206,4 +230,47 @@ test('fatigue starts neutral, settles with a slow exhale and releases before the
   assert.ok(taskFatiguePose(900).slump > 0.8);
   assert.ok(taskFatiguePose(900).eyelids > 0.5);
   assert.deepEqual(taskFatiguePose(1600), { slump: 0, breath: 0, eyelids: 0 });
+});
+
+test('waiting is quiet, acknowledges a tap without completing, and clears on new work', () => {
+  const motion = new TaskMotion(() => 0);
+  motion.setWaiting(true, 0);
+  assert.ok(motion.pose(600).attention > 0);
+  assert.equal(motion.pose(30000).wrist, 0);
+  assert.equal(motion.acknowledgeWaiting(30000), true);
+  assert.ok(motion.pose(30300).acknowledge > 0);
+  assert.equal(motion.acknowledgeWaiting(30400), true);
+  assert.equal(motion.pose(32000).acknowledge, 0);
+  assert.ok(motion.pose(32000).attention > 0);
+  motion.setWorking(true, 33000);
+  assert.equal(motion.pose(33100).attention, 0);
+  assert.equal(motion.acknowledgeWaiting(33100), false);
+});
+
+test('sustained petting leaves a short afterglow, yields the offered paw and fully settles', () => {
+  const gesture = new PetGesture(() => 0);
+  gesture.inviteHighFive(0, 'right');
+  for (let now=100; now<=2100; now+=100) gesture.stroke(now, 1);
+  assert.equal(gesture.pose(2100).highFive, null);
+  assert.ok(gesture.pose(2700).contentment > 0);
+  assert.ok(gesture.pose(2700).lean < gesture.pose(2100).lean);
+  assert.equal(gesture.pose(3600).contentment, 0);
+});
+
+test('rapid repeated taps have diminishing feedback and recover after a pause', () => {
+  const gesture = new PetGesture(() => 0);
+  gesture.tap(0, 1);const first=gesture.pose(400).tap;
+  gesture.tap(900, 1);assert.ok(gesture.pose(1300).tap < first);
+  gesture.tap(5000, 1);assert.equal(gesture.pose(5400).tap, first);
+});
+
+test('extended strokes vary their accent at a bounded rate and all resting values remain finite', () => {
+  const gesture = new PetGesture(() => 0);
+  assert.equal(gesture.pose(0).contentment,0);
+  for(let now=0;now<=4100;now+=100)gesture.stroke(now,1);
+  assert.ok(gesture.pose(4100).lean>1,'second accent should be a rub after the first tail swing');
+  assert.ok(gesture.pose(4100).lean<=1.5);
+  gesture.clear();
+  assert.equal(gesture.pose(4200).contentment,0);
+  assert.equal(gesture.pose(4200).look,0);
 });

@@ -75,6 +75,14 @@ try {
     const check=async label=>{
       const failures=await evaluate(`(()=>{
         const errors=[];const bubble=document.querySelector('#agent-bubble');const rect=bubble.getBoundingClientRect();
+        const label=bubble.querySelector('.agent-bubble-label');
+        if(label&&label.clientHeight>parseFloat(getComputedStyle(label).lineHeight)+1)errors.push('wrapped status caption');
+        const timer=bubble.querySelector('.agent-bubble-elapsed');
+        if(timer){
+          if(timer.textContent!==timer.textContent.trim())errors.push('extra timer whitespace');
+          if(parseFloat(getComputedStyle(timer).paddingInlineStart)>5)errors.push('excessive divider padding');
+          if(timer.getBoundingClientRect().left-label.getBoundingClientRect().right>5.5)errors.push('excessive caption/timer gap');
+        }
         if(rect.left<0||rect.right>innerWidth)errors.push('bubble outside viewport');
         const children=[...bubble.children].filter(el=>getComputedStyle(el).display!=='none');
         for(let i=0;i<children.length;i++){
@@ -108,6 +116,9 @@ try {
     await check('custom bubble');
     await evaluate(`testNotice.event({status:'working',command:{phase:'start',id:'long',displayTitle:'命令在跑，火力全开ing'},ttlMs:300000});testNotice.advance(125000)`);
     await check('timer');
+    await evaluate(`document.querySelector('.agent-bubble-label').textContent='正在处理这一步…';document.querySelector('.agent-bubble-elapsed').textContent='1分35秒'`);
+    await check('compact caption + timer');
+    if(width>=260) assert.ok(await evaluate(`(()=>{const label=document.querySelector('.agent-bubble-label');return label.scrollWidth<=label.clientWidth})()`),surface+': normal caption should fit without truncation');
     if(width>=378) assert.ok(await evaluate(`(()=>{const el=document.querySelector('.agent-bubble-label');return el.clientHeight<=parseFloat(getComputedStyle(el).lineHeight)+1})()`), surface+': a caption that fits should not wrap');
     if(surface==='desktop'){
       await evaluate(`testNotice.update('⏳ 正在下载名字很长的安装包以及附加资源文件',73)`);

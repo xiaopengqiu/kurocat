@@ -2,7 +2,7 @@ import { bindHolidayControls, syncHolidayControls } from './holidayPreferences';
 import { holidayRuntime, type HolidayPreferences, type HolidayTheme } from './holiday';
 import './style.css';
 import { showPetNotification, setUpdateNotificationText } from './petNotifications';
-import { CAT_SWITCH_MS, CatSwitchAnimation } from './catSwitch';
+import { CAT_SWITCH_MS, CatSwitchAnimation, type CatSwitchStyle } from './catSwitch';
 import { bindIdleControls, syncIdleControls } from './idlePreferences';
 import { idleDelaySeconds, isPetTap, type PawSide } from './petInteraction';
 import { invoke } from '@tauri-apps/api/core';
@@ -242,6 +242,7 @@ function bindCanvas3dListeners(el: HTMLCanvasElement): void {
       dead.stop();
       if (active3d) {
         active3d = false;
+        agentCompanion.refreshTarget();
         canvas3d.classList.add('hidden');
         canvas.classList.remove('hidden');
         engine.resize();
@@ -374,6 +375,7 @@ function activateRenderEngine(): void {
       engine.resize();
       engine.start();
       active3d = false;
+      agentCompanion.refreshTarget();
     }
     schedule3dDisposeIf2D();
     return;
@@ -395,6 +397,7 @@ function activateRenderEngine(): void {
       engine3d.resize();
       engine3d.start();
       active3d = true;
+      agentCompanion.refreshTarget();
     }
     return;
   }
@@ -424,6 +427,7 @@ function activateRenderEngine(): void {
         console.warn('3D WebGL unavailable, keeping 2D mode:', err);
         webgl3dUnavailable = true;
         active3d = false;
+        agentCompanion.refreshTarget();
         replaceCanvas3d();
         canvas3d.classList.add('hidden');
         canvas.classList.remove('hidden');
@@ -1210,6 +1214,7 @@ async function bootstrap(): Promise<void> {
     let oldCat: HTMLCanvasElement | null = null;
     let angryCat: HTMLCanvasElement | null = null;
     let outgoingFrames: HTMLCanvasElement[] | null = null;
+    let switchStyle: CatSwitchStyle = 'grumpy';
     if (changedBreed || changedView) catSwitch.cancel();
     if (changedBreed && animateCatSwitch) {
       const now = performance.now();
@@ -1219,9 +1224,10 @@ async function bootstrap(): Promise<void> {
           settings.catBreed !== 'dafeiyu' && nextSettings.catBreed !== 'dafeiyu' &&
           !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
         try {
+          switchStyle = catSwitch.chooseStyle();
           oldCat = target.captureSwitchFrame('rest');
           if (oldCat) angryCat = target.captureSwitchFrame('angry');
-          if (oldCat && angryCat) outgoingFrames = target.captureSwitchSequence('outgoing');
+          if (oldCat && angryCat) outgoingFrames = target.captureSwitchSequence('outgoing', switchStyle);
         } catch (error) {
           console.warn('Could not capture the outgoing cat:', error);
         }
@@ -1235,9 +1241,9 @@ async function bootstrap(): Promise<void> {
     syncMenuUI();
     if (oldCat && angryCat && outgoingFrames && target === (active3d && engine3d ? engine3d : engine)) {
       try {
-        const newCat = target.captureSwitchFrame('reach');
+        const newCat = target.captureSwitchFrame('rest');
         if (newCat) {
-          const incomingFrames = target.captureSwitchSequence('incoming');
+          const incomingFrames = target.captureSwitchSequence('incoming', switchStyle);
           target.triggerWakeDemo();
           target.setSwitchDeskOnly(true);
           target.stop();
@@ -1245,7 +1251,7 @@ async function bootstrap(): Promise<void> {
             target.setSwitchDeskOnly(false);
             target.start();
           },
-            { outgoing: outgoingFrames, incoming: incomingFrames });
+            { outgoing: outgoingFrames, incoming: incomingFrames }, switchStyle);
         }
       } catch (error) {
         if (catSwitch.active) catSwitch.cancel();
@@ -1391,6 +1397,7 @@ async function bootstrap(): Promise<void> {
         }
         break;
       case 'mouseMove':
+        agentCompanion.notifyRealUserInput();
         if (active3d && engine3d) engine3d.onGlobalMouseMove(p.nx, p.ny);
         else engine.onGlobalMouseMove(p.nx, p.ny);
         break;
@@ -1405,6 +1412,7 @@ async function bootstrap(): Promise<void> {
         else engine.onMouseUp(p.button);
         break;
       case 'mouseWheel':
+        agentCompanion.notifyRealUserInput();
         if (active3d && engine3d) engine3d.onMouseWheel();
         else engine.onMouseWheel();
         break;
@@ -1694,6 +1702,7 @@ async function bootstrap(): Promise<void> {
       isWin7Ulw = true;
       activateRenderEngine();
       document.documentElement.classList.add('win7-ulw-mode');
+      engine.resize();
       const petCtx = canvas.getContext('2d');
       let win7Visible = true;
       let frameBusy = false;

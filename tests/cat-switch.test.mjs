@@ -7,7 +7,7 @@ const source = readFileSync(new URL('../src/catSwitch.ts', import.meta.url), 'ut
 const { outputText } = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020 },
 });
-const { catSwitchPose, catSwitchMotion, captureCatSwitchSequence, CAT_SWITCH_MS, CatSwitchAnimation } = await import(
+const { catSwitchPose, catSwitchMotion, chooseCatSwitchStyle, captureCatSwitchSequence, CAT_SWITCH_MS, CatSwitchAnimation } = await import(
   `data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`
 );
 
@@ -38,6 +38,26 @@ test('pose sequences contain articulated frames and abort when rendering becomes
   assert.equal(frames.at(-1).face, 'angry');
   assert.ok(frames.at(-1).motion.turn < -1);
   assert.throws(() => captureCatSwitchSequence('incoming', () => null), /Could not render/);
+});
+
+test('handoff owns gaze and paws until the incoming cat reaches the desk', () => {
+  for (let ms = 340; ms <= 700; ms += 20) {
+    const old = catSwitchMotion(ms, 'outgoing');
+    assert.equal(old.liveLook, 0, 'angry cat must ignore cursor gaze');
+    assert.ok(old.gazeX > 0, 'replacement approaches from the right');
+    assert.ok(old.headYaw + old.turn > 0, 'head should face the replacement before departure');
+    assert.equal(old.deskBlend, 0, 'departing cat releases desk');
+  }
+  for (let ms = 0; ms <= 1250; ms += 10) {
+    const next = catSwitchMotion(ms, 'incoming');
+    assert.equal(next.deskBlend, 0, 'walking paws must not reach the mouse');
+    assert.equal(next.liveLook, 0);
+    assert.ok(next.leftPaw <= 0.3 && next.rightPaw <= 0.3, 'short alternating steps');
+  }
+  const end = catSwitchMotion(CAT_SWITCH_MS, 'incoming');
+  assert.equal(end.deskBlend, 1);
+  assert.equal(end.liveLook, 1);
+  assert.ok(Math.abs(end.gazeX) < 1e-9);
 });
 
 test('the cats briefly share the frame before the upset cat leaves and the new cat sits down', () => {
@@ -91,4 +111,23 @@ test('interrupting a switch releases the stage and restores its engine exactly o
   assert.equal(animation.active, false);
   assert.equal(requests.size, 0);
   assert.deepEqual(calls, [3, '', 'restore']);
+});
+
+test('handoff stories do not repeat and all finish seated with normal input restored', () => {
+  let previous;
+  for (let i=0;i<9;i++) {
+    const next=chooseCatSwitchStyle(previous,()=>0);
+    assert.notEqual(next,previous);previous=next;
+  }
+  for (const style of ['polite','peek','grumpy']) {
+    const end=catSwitchPose(CAT_SWITCH_MS,style);
+    assert.equal(end.newX,0);assert.ok(end.oldX<=-75);
+    const motion=catSwitchMotion(CAT_SWITCH_MS,'incoming',style);
+    assert.equal(motion.deskBlend,1);assert.equal(motion.liveLook,1);
+    assert.equal(motion.headPitch,0);
+    const sequence=captureCatSwitchSequence('outgoing',(face,motion)=>({face,motion}),style);
+    assert.equal(sequence.some(frame=>frame.face==='angry'),style==='grumpy');
+  }
+  assert.notEqual(catSwitchPose(300,'peek').newX,catSwitchPose(300,'polite').newX);
+  assert.ok(catSwitchMotion(400,'outgoing','polite').headPitch>0);
 });

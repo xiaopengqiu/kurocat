@@ -1,6 +1,6 @@
 import { holidayRuntime, holidayReducedMotion, type HolidayFrame } from './holiday';
 import { drawHolidayOutfit, drawHolidayScene } from './holiday2d';
-import { captureCatSwitchSequence, type CatSwitchFrame, type CatSwitchMotion, type CatSwitchRole } from './catSwitch';
+import { captureCatSwitchSequence, type CatSwitchFrame, type CatSwitchMotion, type CatSwitchRole, type CatSwitchStyle } from './catSwitch';
 import {
   KEYBOARD_KEYS_65,
   KEYBOARD_KEYS_108,
@@ -11,7 +11,7 @@ import {
   resolveKeyByVk,
 } from './keyboardLayout';
 import { catAudio } from './audio';
-import { bendTail, gentleWakeAmount, idleTailSwing, isWakeBurst, pawSideAt, PetGesture, SleepTransition, type PawSide, type TailSwing } from './petInteraction';
+import { TaskMotion, bendTail, gentleWakeAmount, idleTailSwing, isWakeBurst, pawSideAt, PetGesture, SleepTransition, type PawSide, type TailSwing } from './petInteraction';
 import { resolveCustomSkin, type CatSkinConfig, type ResolvedSkin } from './catSkins';
 import { DaFeiYuRenderer, type DaFeiYuLayout } from './dafeiyuRenderer';
 
@@ -943,7 +943,7 @@ export class KuroCatEngine {
   public resize(): void {
     const dpr = Math.max(window.devicePixelRatio || 1, 1);
     const cssW = Math.max(1, this.embedded ? (this.canvas.clientWidth || 420) : window.innerWidth);
-    const cssH = Math.max(1, this.embedded ? (this.canvas.clientHeight || 440) : window.innerHeight);
+    const cssH = Math.max(1, this.canvas.clientHeight || (this.embedded ? 440 : window.innerHeight));
     this.canvas.width = Math.round(cssW * dpr);
     this.canvas.height = Math.round(cssH * dpr);
     this.wakeRendering();
@@ -988,6 +988,7 @@ export class KuroCatEngine {
 
   public patHead(direction: number): void {
     if (this.privacyMode || this.catBreed === 'dafeiyu') return;
+    if (this.acknowledgeWaiting()) return;
     const now = performance.now();
     const sleepy = this.asleep || this.sleepAmount > 0.35;
     this.wakeCat(now);
@@ -999,6 +1000,7 @@ export class KuroCatEngine {
 
   public highFive(side: PawSide): void {
     if (this.privacyMode || this.catBreed === 'dafeiyu') return;
+    if (this.acknowledgeWaiting()) return;
     const now = performance.now();
     this.wakeCat(now);
     this.petGesture.highFive(now, side);
@@ -1190,10 +1192,64 @@ export class KuroCatEngine {
     this.petEnergy = Math.max(this.petEnergy, Math.min(3.5, 0.8 + durationMs / 1000));
   }
 
+  private readonly taskMotion = new TaskMotion();
+  private taskWorking = false;
+  private taskWaiting = false;
+  private petArmTuck = 0;
+  private taskPose = this.taskMotion.pose(0);
+
+  public setTaskWorking(active: boolean): void {
+    if (active) this.setTaskWaiting(false);
+    if (active === this.taskWorking) return;
+    this.taskWorking = active;
+    this.taskMotion.setWorking(active, performance.now());
+    if (active) {
+      this.idleAct = null;
+      this.triggerWakeDemo();
+    }
+  }
+
+  public setTaskWaiting(active: boolean): void {
+    if (active === this.taskWaiting) return;
+    if (active) this.setTaskWorking(false);
+    this.taskWaiting = active;
+    this.taskMotion.setWaiting(active, performance.now());
+    if (active) {
+      this.idleAct = null;
+      this.curiousUntil = -10000;
+      this.triggerWakeDemo();
+    }
+  }
+
+  private acknowledgeWaiting(): boolean {
+    if (!this.taskMotion.acknowledgeWaiting(performance.now())) return false;
+    this.triggerWakeDemo();
+    return true;
+  }
+
+  public shouldPauseAutoTyping(): boolean {
+    const pose = this.petGesture.pose(performance.now());
+    return this.petEnergy > 0.3 || pose.tap > 0 || pose.contentment > 0.01 || Math.abs(pose.lean) > 0.01 || pose.highFive !== null ||
+      this.taskPose.wrist > 0 || this.taskPose.settle > 0;
+  }
+
+  public pauseTaskMotion(): void {
+    this.taskMotion.pause(performance.now());
+  }
+
+  public triggerTaskInterrupted(): void {
+    if (this.privacyMode) return;
+    this.setTaskWorking(false);
+    this.setTaskWaiting(false);
+    this.clearTaskCompletion();
+    this.triggerWakeDemo();
+    this.taskMotion.interrupt(performance.now());
+  }
+
   public triggerTaskCompletion(_tired: boolean, invite: boolean): boolean {
     if (this.privacyMode) return false;
     this.triggerHappyDemo();
-    if (invite && this.catBreed !== 'dafeiyu') {
+    if (invite && !holidayReducedMotion?.matches && this.catBreed !== 'dafeiyu') {
       this.petGesture.inviteHighFive(performance.now(), 'right');
       return true;
     }
@@ -1946,7 +2002,7 @@ export class KuroCatEngine {
     // 1) Alive cat emotional states: sleep (loaf + Zzz), curious (laser-pointer eyes), annoy -> cross (airplane ears + tail desk-thump), idle fidgets!
     const sleepAfterMs = this.idleDelayMs ?? (this.embedded ? 18_000 : 28_000);
     const idleMs = now - this.lastInputAt;
-    const canSleep = isCatMode && !this.privacyMode && this.petEnergy < 0.15;
+    const canSleep = isCatMode && !this.taskWorking && !this.taskWaiting && !this.privacyMode && this.petEnergy < 0.15;
     const canStretch = this.idleDelayMs !== undefined && this.idleAnimationsEnabled && !this.gameActive;
     const sleep = this.sleepTransition.update(canSleep ? idleMs : 0, sleepAfterMs, canStretch, canSleep && this.asleep);
     this.idleStretch = sleep.stretch;
@@ -2021,7 +2077,7 @@ export class KuroCatEngine {
     }
     if (
       isCatMode &&
-      this.idleAnimationsEnabled &&
+      !this.taskWorking && !this.taskWaiting && this.idleAnimationsEnabled &&
       this.idleStretch === 0 &&
       !this.idleAct &&
       now >= this.nextIdleActAt &&
@@ -2060,15 +2116,19 @@ export class KuroCatEngine {
 
     if (this.privacyMode || this.asleep) this.petGesture.clear();
     const petPose = this.petGesture.pose(now);
+    this.petArmTuck += (petPose.contentment - this.petArmTuck) * (1 - Math.exp(-9 * dt));
     this.petTail = petPose.tail;
     this.highFivePose = petPose.highFive;
     this.recoveryReach = petPose.recovery;
+    this.taskPose = this.taskMotion.pose(now, this.privacyMode || this.asleep || this.isCross ||
+      this.petEnergy > 0.3 || petPose.tap > 0 || Math.abs(petPose.lean) > 0.01 || petPose.highFive !== null ||
+      Boolean(holidayReducedMotion?.matches) || this.catBreed === 'dafeiyu');
 
     // 2) Staggered 240Hz spring posture (body & hunch follow a beat behind head & eyes!)
     const targetHunch = isTypingRecently
       ? 0.45 + this.typingEnergy * 0.55
       : curiousClamped * 0.28 + this.idleStretch * 0.7 + (this.highFivePose?.amount ?? 0) * 0.28;
-    this.typingHunch = Math.max(0, Math.min(1.2, this.hunchSpring.step(targetHunch, dt)));
+    this.typingHunch = Math.max(0, Math.min(1.2, this.hunchSpring.step(targetHunch + this.taskPose.lookDown * 0.2, dt)));
     this.squashSpring.step(this.sleepAmount * 0.35 - curiousClamped * 0.25, dt);
 
     const rockAcc = -this.strikeRock * 140 - this.strikeRockVel * 14;
@@ -2125,13 +2185,13 @@ export class KuroCatEngine {
       this.spineLean * 0.085 +
       fidgetTilt +
       curiousCock +
-      sleepTilt + petPose.lean * 0.23 + this.idleStretch * 0.09;
+      sleepTilt + this.taskPose.headRoll + this.taskPose.acknowledge * 0.13 + petPose.lean * 0.23 + this.idleStretch * 0.09;
     this.headTilt = this.headTiltSpring.step(desiredHeadTilt + wakeMotion * 0.06, dt);
 
     this.petEnergy = Math.max(0, this.petEnergy - dt * (this.cursorOverCat ? 0.22 : 1.15));
     this.lastDt = dt;
     const purring = this.petEnergy > 0.3 && !this.isCross;
-    const wantSquint = purring ? 1 : Math.max(petPose.tap, this.idleStretch * 0.7);
+    const wantSquint = purring ? 1 : Math.max(petPose.tap, petPose.contentment * 0.85, this.idleStretch * 0.7);
     this.squintAmount += (wantSquint - this.squintAmount) * (1 - Math.exp(-12 * dt));
     const wantPrivacy = this.privacyMode ? 1 : 0;
     this.privacyClose += (wantPrivacy - this.privacyClose) * (1 - Math.exp(-14 * dt));
@@ -2270,7 +2330,7 @@ export class KuroCatEngine {
         this.idleAct !== null ||
         this.fxParticles.some((fx) => fx.kind !== 'z') ||
         (this.sleepAmount > 0.02 && this.sleepAmount < 0.98) ||
-        waking || this.highFivePose !== null || this.recoveryReach > 0 ||
+        waking || this.petArmTuck > 0.02 || this.taskPose.acknowledge > 0 || this.taskPose.lookDown > 0 || this.taskPose.wrist > 0 || this.highFivePose !== null || this.recoveryReach > 0 ||
         Math.abs(this.deskHopY) > 0.15 ||
         Math.abs(this.eyeXSpring.v) > 0.02 ||
         Math.abs(this.eyeYSpring.v) > 0.02 ||
@@ -2318,6 +2378,10 @@ export class KuroCatEngine {
       const huffX = this.crossHuffDir * 0.72 * this.crossAmount;
       targetGazeX = targetGazeX * (1 - this.crossAmount * 0.62) + huffX * 0.62;
     }
+    targetGazeX += (petPose.look - targetGazeX) * Math.min(1, petPose.tap + petPose.contentment);
+    targetGazeX *= 1 - this.taskPose.attention;
+    targetGazeY += (-0.25 - targetGazeY) * this.taskPose.attention;
+    targetGazeY += (0.65 - targetGazeY) * this.taskPose.lookDown;
     this.eyeLookX = Math.max(-1.05, Math.min(1.05, this.eyeXSpring.step(targetGazeX, dt)));
     this.eyeLookY = Math.max(-1.05, Math.min(1.05, this.eyeYSpring.step(targetGazeY, dt)));
 
@@ -2330,7 +2394,7 @@ export class KuroCatEngine {
       this.spineLean * 8.0 +
       this.typingSway * 8.5 +
       pureTypingGlance * 1.5;
-    this.faceTurnX = this.faceTurnSpring.step(targetFaceTurn, dt);
+    this.faceTurnX = this.faceTurnSpring.step(targetFaceTurn * (1 - this.taskPose.attention), dt);
 
     for (const anim of this.keyAnims.values()) {
       if (!anim.pressed && anim.pressAmount > 0) {
@@ -2461,14 +2525,15 @@ export class KuroCatEngine {
   // ---- High-fidelity true-scale rendering ----
 
   private switchDeskOnly = false;
+  private switchMotion: CatSwitchMotion | null = null;
 
   public setSwitchDeskOnly(active: boolean): void {
     this.switchDeskOnly = active;
     this.render();
   }
 
-  public captureSwitchSequence(role: CatSwitchRole): HTMLCanvasElement[] {
-    return captureCatSwitchSequence(role, (frame, motion) => this.captureSwitchFrame(frame, motion));
+  public captureSwitchSequence(role: CatSwitchRole, style: CatSwitchStyle = 'grumpy'): HTMLCanvasElement[] {
+    return captureCatSwitchSequence(role, (frame, motion) => this.captureSwitchFrame(frame, motion), style);
   }
 
   public captureSwitchFrame(frame: CatSwitchFrame, motion?: CatSwitchMotion): HTMLCanvasElement | null {
@@ -2485,12 +2550,16 @@ export class KuroCatEngine {
       isBlinking: this.isBlinking, highFivePose: this.highFivePose,
       thumpLift: this.thumpLift, thumpLash: this.thumpLash,
       headTilt: this.headTilt, spineLean: this.spineLean, elapsed: this.elapsed,
+      eyeLookX: this.eyeLookX, eyeLookY: this.eyeLookY, switchMotion: this.switchMotion,
     };
     const ears = this.earPerkSpring.x;
     try {
       if (motion) {
-        this.headTilt += motion.headRoll + motion.headYaw * 0.15;
-        this.spineLean += motion.lean * 2 + motion.turn * 0.12;
+        this.switchMotion = motion;
+        this.eyeLookX = this.eyeLookX * motion.liveLook + motion.gazeX;
+        this.eyeLookY *= motion.liveLook;
+        this.headTilt = this.headTilt * motion.liveLook + motion.headRoll + motion.headYaw * 0.15 + motion.headPitch * 0.2;
+        this.spineLean = this.spineLean * motion.liveLook + motion.lean * 2 + motion.turn * 0.12;
         this.elapsed += motion.tailMs / 1000;
         const amount = Math.max(motion.leftPaw, motion.rightPaw);
         this.highFivePose = amount > 0 ? { side: motion.leftPaw >= motion.rightPaw ? 'left' : 'right', amount } : null;
@@ -4458,6 +4527,31 @@ export class KuroCatEngine {
   }
 
   private drawPaw(ctx: CanvasRenderingContext2D, paw: PawState, breath: number): void {
+    if (this.switchMotion && this.switchMotion.deskBlend < 1) {
+      const motion = this.switchMotion;
+      const shoulder = this.getLiveShoulder(paw, breath);
+      const base = this.spinePoint(1, breath);
+      const step = paw.side === 'left' ? motion.leftPaw : motion.rightPaw;
+      const side = paw.side === 'left' ? -1 : 1;
+      const live = this.pawCenter(paw, breath);
+      const x = base.x + side * (24 + step * 8);
+      const y = base.y - 4 - step * 48;
+      this.drawPlumpCatArm(ctx, paw.side, shoulder.x, shoulder.y,
+        x + (live.x - x) * motion.deskBlend, y + (live.y - y) * motion.deskBlend, 0, true);
+      return;
+    }
+    const taskLift = this.taskPose.side === paw.side ? this.taskPose.wrist : 0;
+    const taskBlend = this.highFivePose ? 0 : Math.max(taskLift, this.taskPose.settle, this.petArmTuck);
+    if (taskBlend > 0) {
+      const sh = this.getLiveShoulder(paw, breath);
+      const base = this.spinePoint(1, breath);
+      const live = this.pawCenter(paw, breath);
+      const side = paw.side === 'left' ? -1 : 1;
+      this.drawPlumpCatArm(ctx, paw.side, sh.x, sh.y,
+        live.x + (base.x + side * 25 - live.x) * taskBlend,
+        live.y + (base.y - 8 - taskLift * 18 - live.y) * taskBlend, 0, true);
+      return;
+    }
     const five = this.highFivePose?.side === paw.side ? this.highFivePose.amount : 0;
     const recovery = this.recoveryReach * (1 - five);
     const gestureAlpha = Math.min(1, Math.max(five * 5, recovery));
