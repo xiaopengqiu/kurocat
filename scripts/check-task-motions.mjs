@@ -46,9 +46,20 @@ window.runTaskChecks = () => {
     step(600);assert(engine.petArmTuck>0.1&&engine.shouldPauseAutoTyping(),mode+' missing pet afterglow');picture('afterglow');
     if(mode==='3D')assert(engine.arms.every(arm=>arm.shoulder.distanceTo(arm.hand)<1.4),mode+' petting arm still stretched to mouse');
     step(1500);assert(!engine.shouldPauseAutoTyping(),mode+' petting never resumes work');picture('resume');
-    engine.setPrivacyMode(true);step(200);assert(engine.taskPose.wrist===0&&engine.taskPose.lookDown===0,mode+' privacy motion');
+    engine.setTaskWorking(false);engine.clearTaskCompletion();
+    for(const style of ['nod','stretch','tired']) {
+      engine.triggerTaskCompletion(style==='tired',false,style);step(style==='nod'?400:800);
+      const finish=engine.taskFinish.pose(now);
+      assert(style==='nod'?finish.nod>0:style==='stretch'?engine.idleStretch>0:finish.slump>0,mode+' missing completion '+style);
+      picture(style);
+      engine.pauseTaskMotion();step(20);assert(!engine.taskFinish.pose(now).active,mode+' completion ignores real input');
+      step(2000);
+    }
+    engine.triggerTaskCompletion(false,false,'stretch');step(800);
+    engine.setPrivacyMode(true);step(200);
+    assert(!engine.taskFinish.pose(now).active,mode+' privacy leaves completion active');assert(engine.taskPose.wrist===0&&engine.taskPose.lookDown===0,mode+' privacy motion');
     engine.setTaskWorking(false);engine.stop();holder.remove();if(mode==='3D')engine.dispose();
-    results.push(mode+': three fidgets, cancellation, restart, waiting response, pet afterglow, privacy PASS');
+    results.push(mode+': three fidgets, cancellation, restart, waiting response, pet afterglow, three completion styles, real-input cancellation, privacy PASS');
   }
   return results;
 };
@@ -81,7 +92,7 @@ try {
     assert.ok(!result.result?.exceptionDetails,JSON.stringify(result.result?.exceptionDetails));
     return result.result?.result?.value;
   };
-  await call('Emulation.setDeviceMetricsOverride',{width:1000,height:1150,deviceScaleFactor:1,mobile:false});
+  await call('Emulation.setDeviceMetricsOverride',{width:1000,height:1850,deviceScaleFactor:1,mobile:false});
   await call('Page.navigate',{url:server.resolvedUrls.local[0]+'task-test'});
   for(let i=0;i<100&&!await evaluate('Boolean(window.runTaskChecks)');i++)await wait(100);
   const results=await evaluate('runTaskChecks()');

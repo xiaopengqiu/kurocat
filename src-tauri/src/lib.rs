@@ -340,6 +340,8 @@ fn trim_idle_memory() {
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct WindowCursorInfo {
+    window_rel_x: f64,
+    window_rel_y: f64,
     rel_x: f64,
     rel_y: f64,
     inside_window: bool,
@@ -2218,6 +2220,8 @@ fn start_hit_test_loop(
                 let _ = app.emit(
                     "kuro-cursor",
                     WindowCursorInfo {
+                        window_rel_x: rx,
+                        window_rel_y: ry,
                         rel_x: pet_rx,
                         rel_y: pet_ry,
                         inside_window: inside_pet,

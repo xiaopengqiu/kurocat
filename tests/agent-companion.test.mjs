@@ -185,7 +185,7 @@ test('a newly visible notice goes above the other, and progress updates keep its
 test('only the turn started in the completing session can earn a tired 3D finish', t => {
   const { bubble, event, reactions, advance } = companion(t, { is3d: true });
   event('working', { turn: { sessionId: 'long', start: true } });
-  advance(120_000);
+  advance(600_000);
   event('working', { turn: { sessionId: 'short', start: true } });
   event('done', { turn: { sessionId: 'short' } });
   assert.equal(reactions.at(-1), 'happy');
@@ -200,13 +200,13 @@ test('only the turn started in the completing session can earn a tired 3D finish
 test('subagent completion and tool failures do not end the parent turn', t => {
   const { event, reactions, advance } = companion(t, { is3d: true });
   event('working', { turn: { sessionId: 'parent', start: true } });
-  advance(60_000);
+  advance(300_000);
   event('done', { turn: { sessionId: 'parent', subagent: true } });
   assert.deepEqual(reactions, []);
   event('error', { errorKind: 'tool', turn: { sessionId: 'parent' } });
   event('working', { turn: { sessionId: 'parent' } });
   assert.equal(reactions.at(-1), 'back to keyboard');
-  advance(60_000);
+  advance(300_000);
   event('done', { turn: { sessionId: 'parent' } });
   assert.equal(reactions.at(-1), 'tired');
 });
@@ -260,7 +260,7 @@ test('a thinking prompt still counts as the start of a long turn', t => {
   const { bubble, event, reactions, advance } = companion(t, { is3d: true });
   event('thinking', { turn: { sessionId: 'thread', start: true } });
   assert.match(bubble.textContent, /思考中…$/);
-  advance(120_000);
+  advance(600_000);
   event('done', { turn: { sessionId: 'thread' } });
   assert.equal(reactions.at(-1), 'tired');
 });
@@ -282,13 +282,13 @@ test('a client display title takes priority and still gets a timer', t => {
   assert.match(bubble.textContent, /生成预览…15秒$/);
 });
 
-test('elapsed time has its own layout element and changes to minutes without altering the caption', t => {
+test('elapsed time keeps its own layout element while command copy rotates slowly', t => {
   const { bubble, event, timers, advance } = companion(t, { width: 260 });
   event('working', { command: { phase: 'start', id: 'long', displayTitle: '正在处理一个很长的命令展示标题' }, ttlMs: 300_000 });
   const caption = bubble.children.find(child => child.className === 'agent-bubble-label').textContent;
   advance(125_000);
   [...timers.values()].find(timer => timer.ms === 15_000).cb();
-  assert.equal(bubble.children.find(child => child.className === 'agent-bubble-label').textContent, caption);
+  assert.notEqual(bubble.children.find(child => child.className === 'agent-bubble-label').textContent, caption);
   assert.equal(bubble.children.find(child => child.className === 'agent-bubble-elapsed').textContent, '2分05秒');
   event('thinking');
   assert.ok(!bubble.children.some(child => child.className === 'agent-bubble-elapsed'));
@@ -310,7 +310,7 @@ test('completion copy avoids sentence punctuation ahead of narrow-window truncat
   assert.match(bubble.textContent, /任务完成$/);
   assert.doesNotMatch(bubble.textContent, /[。.…]/);
   event('thinking', { turn: { start: true } });
-  advance(120_000);
+  advance(600_000);
   event('done');
   assert.match(bubble.textContent, /歇口气再击掌$/);
   assert.doesNotMatch(bubble.textContent, /[。.…]/);
@@ -510,4 +510,30 @@ test('changing cats after privacy does not revive a stale task or waiting state'
   controller.refreshTarget();
   assert.equal(activities.at(-1),'stopped');
   assert.equal(controller.getStatus(),'idle');
+});
+
+test('long commands rotate slowly, freeze on hover, and keep their explicit description', t => {
+  const { controller, event, bubble, advance, timers } = companion(t);
+  event('working', { command: { id:'rotate', phase:'start', displayTitle:'运行项目的完整验证流程并生成结果' }, ttlMs:300000 });
+  const initial = bubble.textContent;
+  advance(15000); [...timers.values()].find(x=>x.ms===15000).cb();
+  assert.ok(bubble.textContent.startsWith(initial));
+  advance(15000); [...timers.values()].find(x=>x.ms===5000).cb();
+  assert.ok(!bubble.textContent.startsWith(initial));
+  controller.setBubbleHovered(true);
+  const paused = bubble.children.find(x=>x.className==='agent-bubble-label').textContent;
+  advance(30000); [...timers.values()].find(x=>x.ms===5000).cb();
+  assert.equal(bubble.children.find(x=>x.className==='agent-bubble-label').textContent,paused);
+  assert.match(bubble.title,/运行项目的完整验证流程并生成结果/);
+});
+
+test('completion duration selects nod, stretch or tired and short completion expires sooner', t => {
+  for(const [ms,expected] of [[10000,'nod'],[120000,'stretch'],[600000,'tired']]) {
+    const c=companion(t,{is3d:true}); let style;
+    c.target.triggerTaskCompletion=(_tired,_invite,kind)=>{style=kind;return false};
+    c.event('working',{turn:{start:true}});c.advance(ms);c.event('done');
+    assert.equal(style,expected);
+    if(ms===10000)assert.ok([...c.timers.values()].some(x=>x.ms===2600));
+    c.controller.dispose();
+  }
 });

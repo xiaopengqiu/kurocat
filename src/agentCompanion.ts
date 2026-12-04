@@ -37,7 +37,7 @@ export interface AgentCompanionTarget {
   triggerHappyDemo?(duration?: number): void;
   triggerWakeDemo?(): void;
   triggerTaskRecovery?(): void;
-  triggerTaskCompletion?(tired: boolean, invite: boolean): boolean;
+  triggerTaskCompletion?(tired: boolean, invite: boolean, style?: 'nod' | 'stretch' | 'tired'): boolean;
   clearTaskCompletion?(): void;
   setTaskWorking?(active: boolean): void;
   setTaskWaiting?(active: boolean): void;
@@ -67,6 +67,8 @@ const ERROR_DEDUP_MS = 2_500;
 const RECOVERY_WINDOW_MS = 120_000;
 const RECOVERY_BUBBLE_MS = 3_200;
 const LONG_TASK_MS = 120_000;
+const TIRED_TASK_MS = 600_000;
+const COMMAND_ROTATE_MS = 30_000;
 const COMPLETION_DEDUP_MS = 6_500;
 const MAX_TURN_AGE_MS = 6 * 60 * 60 * 1000;
 const COMMAND_ELAPSED_START_MS = 15_000;
@@ -83,6 +85,8 @@ type RunningCommand = {
   source?: string;
   startedAt: number;
   ttl: number;
+  detail: string;
+  rotatedAt: number;
 };
 type RecentError = { kind: 'tool' | 'task'; at: number; tool?: string; text?: string };
 
@@ -106,6 +110,14 @@ export class AgentCompanionController {
   private readonly is3DTarget: () => boolean;
   private readonly allowSound: () => boolean;
   private readonly allowHighFive: () => boolean;
+
+  private bubbleHovered = false;
+  private bubbleDetails = '';
+
+  public setBubbleHovered(active: boolean): void {
+    this.bubbleHovered = active;
+    if (this.bubbleEl) this.bubbleEl.dataset.expanded = String(active);
+  }
 
   private activeStatus: AgentStatusKind = 'idle';
   private privacyPaused = false;
@@ -230,6 +242,7 @@ export class AgentCompanionController {
     }
     const errorKind = ev.errorKind === 'tool' ? 'tool' : 'task';
     const customText = ev.textIsDefault ? undefined : ev.text;
+    this.bubbleDetails = [ev.source, customText || ev.command?.displayTitle || ev.text].filter(Boolean).join(' · ');
     for (const [source, error] of this.recentErrors) {
       if (now - error.at > RECOVERY_WINDOW_MS) this.recentErrors.delete(source);
     }
@@ -278,6 +291,7 @@ export class AgentCompanionController {
       return;
     }
 
+    const previousStatus = this.activeStatus;
     this.activeStatus = status;
     if (ev.turn?.start && (status === 'working' || status === 'thinking')) {
       this.turnTimings.set(sourceKey, { id: turnId, stage: 'working', at: now });
@@ -305,6 +319,7 @@ export class AgentCompanionController {
           this.runningCommand = {
             key: commandKey, scope: sourceKey, source: ev.source, caption: workingText,
             startedAt: now, ttl: workingTtl,
+            detail: customText || ev.command?.displayTitle || workingText, rotatedAt: now,
           };
         }
         const showWorking = (remaining: number) => {
@@ -345,7 +360,7 @@ export class AgentCompanionController {
         } else {
           this.stopAutoTyping();
         }
-        if (!finishingCommand) target?.triggerCuriousDemo(is3d ? 2.6 : 2600);
+        if (!finishingCommand && previousStatus !== 'thinking') target?.triggerCuriousDemo(is3d ? 2.6 : 2600);
         const source = finishingCommand && window.innerWidth <= 180 ? undefined : ev.source;
         this.showBubble(source, ev.text || '思考中…', 'thinking');
         this.scheduleTtlClear(ev.ttlMs ?? 35_000);
@@ -364,14 +379,15 @@ export class AgentCompanionController {
       case 'done': {
         const elapsed = turn?.stage === 'working' ? now - turn.at : 0;
         const longTask = elapsed >= LONG_TASK_MS && elapsed <= MAX_TURN_AGE_MS;
-        const tired = is3d && longTask;
+        const tired = elapsed >= TIRED_TASK_MS && elapsed <= MAX_TURN_AGE_MS;
+        const finishStyle = tired ? 'tired' : longTask ? 'stretch' : 'nod';
         this.turnTimings.set(sourceKey, { id: turnId ?? turn?.id, stage: 'done', at: now });
         this.recentErrors.delete(sourceKey);
         this.stopAutoTyping();
         let invited = false;
         if (target?.triggerTaskCompletion) {
           invited = target.triggerTaskCompletion(tired,
-            longTask && now - this.lastInvitationAt >= 5 * 60_000 && this.allowHighFive());
+            longTask && now - this.lastInvitationAt >= 5 * 60_000 && this.allowHighFive(), finishStyle);
           if (invited) this.lastInvitationAt = now;
           this.completionTarget = target;
         } else if (target?.triggerHappyDemo) {
@@ -379,9 +395,9 @@ export class AgentCompanionController {
         } else {
           target?.triggerCuriousDemo(is3d ? 2.2 : 2200);
         }
-        const caption = invited ? (tired ? '歇口气再击掌' : '点爪击掌') : '任务完成';
+        const caption = invited ? (tired ? '歇口气再击掌' : '伸个懒腰再击掌') : tired ? '任务完成，歇口气' : '任务完成';
         this.showBubble(window.innerWidth <= 180 ? undefined : ev.source, customText || caption, 'done');
-        this.scheduleTtlClear(ev.ttlMs ?? (invited ? (tired ? 5800 : 4200) : 6500));
+        this.scheduleTtlClear(ev.ttlMs ?? (invited ? (tired ? 5800 : 7000) : tired ? 3600 : longTask ? 3200 : 2600));
         if (ev.sound !== false && this.allowSound()) {
           this.playNoticeThrottled('done');
         }
@@ -428,8 +444,16 @@ export class AgentCompanionController {
     const time = seconds < 60 ? `${seconds}秒` : compact ? `${minutes}:${remainder}` : `${minutes}分${remainder}秒`;
     const suffix = elapsed >= COMMAND_ELAPSED_START_MS ? ` ${time}` : '';
     const source = width >= 420 && Array.from(command.source ?? '').length < 12 ? command.source : undefined;
+    if (performance.now() - command.rotatedAt >= COMMAND_ROTATE_MS) {
+      if (!this.bubbleHovered) {
+        this.lastCaption.command = command.caption;
+        command.caption = this.pickCaption('command');
+      }
+      command.rotatedAt = performance.now();
+    }
+    this.bubbleDetails = [command.source, command.detail, `耗时 ${time}`].filter(Boolean).join(' · ');
     const caption = shortCommandCaption(command.caption, compact ? 4 : 18);
-    this.showBubble(source, caption, 'working', compact, suffix);
+    this.showBubble(source, caption, 'working', compact, suffix, true);
     const next = elapsed < COMMAND_ELAPSED_START_MS ? COMMAND_ELAPSED_START_MS - elapsed
       : COMMAND_ELAPSED_STEP_MS - elapsed % COMMAND_ELAPSED_STEP_MS;
     if (next < remaining) {
@@ -597,6 +621,7 @@ export class AgentCompanionController {
     tone: 'working' | 'thinking' | 'waiting' | 'done' | 'error' | 'tool-error' | 'info',
     omitIcon = false,
     suffix = '',
+    reserveTimer = false,
   ): void {
     const el = this.bubbleEl;
     if (!el) return;
@@ -628,7 +653,9 @@ export class AgentCompanionController {
       children.push(elapsed);
     }
     el.replaceChildren(...children);
-    el.title = `${prefix}${caption}${suffix}`;
+    el.dataset.command = String(reserveTimer);
+    el.dataset.details = this.bubbleDetails || `${prefix}${caption}${suffix}`;
+    el.title = el.dataset.details;
     showPetNotification(el);
   }
 

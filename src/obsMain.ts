@@ -1,4 +1,5 @@
 import './notificationStyles.css';
+import { bindNotificationDetails } from './petNotifications';
 import { holidayRuntime, type HolidayPreferences } from './holiday';
 import {
   DEFAULT_TAIL_KEY_IDS,
@@ -62,6 +63,7 @@ const obsAgentCompanion = new AgentCompanionController({
   is3DTarget: () => Boolean(active3d && engine3d),
   allowSound: () => false,
 });
+if (agentBubbleEl) bindNotificationDetails(agentBubbleEl, active => obsAgentCompanion.setBubbleHovered(active));
 
 // Mute audio inside OBS Browser Source so purring never double-plays on stream
 catAudio.setEnabled(false);

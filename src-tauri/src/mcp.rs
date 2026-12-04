@@ -212,7 +212,7 @@ fn command_activity(raw: &Value, hook: &str, label: &str) -> Option<CommandActiv
                 ["displayTitle", "display_title"]
                     .into_iter()
                     .filter_map(|key| input.get(key).and_then(Value::as_str))
-                    .find_map(|title| clean_short_text(title, 18))
+                    .find_map(|title| clean_short_text(title, 512))
             });
             let has_command = inputs.iter().flatten().any(|input| {
                 input.get("command").and_then(Value::as_str).is_some_and(|command| !command.trim().is_empty())
@@ -1765,6 +1765,19 @@ mod tests {
         });
         let ev5 = parse_hook_payload(&stop_cancel, None, None, None).unwrap();
         assert_eq!(ev5.status.as_deref(), Some("idle"));
+    }
+
+    #[test]
+    fn explicit_command_title_keeps_detail_but_stays_bounded() {
+        let title = "运行项目完整验证流程".repeat(80);
+        let raw = json!({"hook_event_name":"PreToolUse", "tool_name":"Bash",
+            "tool_use_id":"details", "tool_input":{"displayTitle":title,
+            "command":"company-cli --token fixture-hidden-token"}});
+        let ev = parse_hook_payload(&raw, Some("Other"), None, None).unwrap();
+        let title = ev.command.as_ref().unwrap().display_title.as_ref().unwrap();
+        assert!(title.chars().count() > 18);
+        assert!(title.chars().count() <= 512);
+        assert!(!serde_json::to_string(&ev).unwrap().contains("fixture-hidden-token"));
     }
 
     #[test]

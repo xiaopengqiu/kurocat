@@ -11,7 +11,7 @@ import {
   resolveKeyByVk,
 } from './keyboardLayout';
 import { catAudio } from './audio';
-import { TaskMotion, bendTail, gentleWakeAmount, idleTailSwing, isWakeBurst, pawSideAt, PetGesture, SleepTransition, type PawSide, type TailSwing } from './petInteraction';
+import { TaskFinish, type TaskFinishStyle, TaskMotion, bendTail, gentleWakeAmount, idleTailSwing, isWakeBurst, pawSideAt, PetGesture, SleepTransition, type PawSide, type TailSwing } from './petInteraction';
 import { resolveCustomSkin, type CatSkinConfig, type ResolvedSkin } from './catSkins';
 import { DaFeiYuRenderer, type DaFeiYuLayout } from './dafeiyuRenderer';
 
@@ -413,6 +413,23 @@ export class KuroCatEngine {
       offsetX: cw - drawW,
       offsetY: ch - drawH,
       uniformScale,
+    };
+  }
+
+  /** Head center and ear clearance in viewport CSS pixels. */
+  public getNotificationAnchor(): { x: number; y: number } | null {
+    if (this.catBreed === 'dafeiyu') return null;
+    const rect = this.canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    const { offsetX, offsetY, uniformScale } = this.getViewportTransform();
+    const breath = Math.sin(this.elapsed * (2.1 - this.sleepAmount * 0.95)) * (1 + this.sleepAmount * 0.65);
+    const head = this.spinePoint(0.24, breath);
+    const contour = this.customSkin?.contour;
+    const earHeight = contour?.earShape === 'tall' ? 38 : contour?.earShape === 'small' ? 16 : 27;
+    const clearance = 30 + earHeight * (contour?.earScale ?? 1) + Math.abs(Math.sin(this.headTilt)) * 34;
+    return {
+      x: rect.left + (offsetX + head.x * uniformScale) * rect.width / this.canvas.width,
+      y: rect.top + (offsetY + (head.y - clearance) * uniformScale) * rect.height / this.canvas.height,
     };
   }
 
@@ -1193,6 +1210,7 @@ export class KuroCatEngine {
   }
 
   private readonly taskMotion = new TaskMotion();
+  private readonly taskFinish = new TaskFinish();
   private taskWorking = false;
   private taskWaiting = false;
   private petArmTuck = 0;
@@ -1234,6 +1252,7 @@ export class KuroCatEngine {
   }
 
   public pauseTaskMotion(): void {
+    this.clearTaskCompletion();
     this.taskMotion.pause(performance.now());
   }
 
@@ -1246,17 +1265,20 @@ export class KuroCatEngine {
     this.taskMotion.interrupt(performance.now());
   }
 
-  public triggerTaskCompletion(_tired: boolean, invite: boolean): boolean {
+  public triggerTaskCompletion(tired: boolean, invite: boolean, style: TaskFinishStyle = tired ? 'tired' : 'nod'): boolean {
     if (this.privacyMode) return false;
-    this.triggerHappyDemo();
+    this.triggerWakeDemo();
+    this.idleAct = null;
+    if (!holidayReducedMotion?.matches) this.taskFinish.start(style, performance.now());
     if (invite && !holidayReducedMotion?.matches && this.catBreed !== 'dafeiyu') {
-      this.petGesture.inviteHighFive(performance.now(), 'right');
+      this.petGesture.inviteHighFive(performance.now(), 'right', style === 'stretch' ? 2800 : tired ? 1600 : 0);
       return true;
     }
     return false;
   }
 
   public clearTaskCompletion(): void {
+    this.taskFinish.clear();
     this.petGesture.clearHighFiveInvitation();
   }
 
@@ -2002,10 +2024,12 @@ export class KuroCatEngine {
     // 1) Alive cat emotional states: sleep (loaf + Zzz), curious (laser-pointer eyes), annoy -> cross (airplane ears + tail desk-thump), idle fidgets!
     const sleepAfterMs = this.idleDelayMs ?? (this.embedded ? 18_000 : 28_000);
     const idleMs = now - this.lastInputAt;
-    const canSleep = isCatMode && !this.taskWorking && !this.taskWaiting && !this.privacyMode && this.petEnergy < 0.15;
+    if (this.privacyMode || this.petEnergy > 0.3 || holidayReducedMotion?.matches) this.taskFinish.clear();
+    const finish = this.taskFinish.pose(now);
+    const canSleep = !finish.active && isCatMode && !this.taskWorking && !this.taskWaiting && !this.privacyMode && this.petEnergy < 0.15;
     const canStretch = this.idleDelayMs !== undefined && this.idleAnimationsEnabled && !this.gameActive;
     const sleep = this.sleepTransition.update(canSleep ? idleMs : 0, sleepAfterMs, canStretch, canSleep && this.asleep);
-    this.idleStretch = sleep.stretch;
+    this.idleStretch = Math.max(sleep.stretch, finish.stretch);
     this.sleepTail = sleep.sleepTail;
     if (sleep.asleep && !this.asleep) {
       this.asleep = true;
@@ -2128,7 +2152,7 @@ export class KuroCatEngine {
     const targetHunch = isTypingRecently
       ? 0.45 + this.typingEnergy * 0.55
       : curiousClamped * 0.28 + this.idleStretch * 0.7 + (this.highFivePose?.amount ?? 0) * 0.28;
-    this.typingHunch = Math.max(0, Math.min(1.2, this.hunchSpring.step(targetHunch + this.taskPose.lookDown * 0.2, dt)));
+    this.typingHunch = Math.max(0, Math.min(1.2, this.hunchSpring.step(targetHunch + this.taskPose.lookDown * 0.2 + finish.slump * 0.3 + finish.nod * 0.12, dt)));
     this.squashSpring.step(this.sleepAmount * 0.35 - curiousClamped * 0.25, dt);
 
     const rockAcc = -this.strikeRock * 140 - this.strikeRockVel * 14;
@@ -2185,13 +2209,13 @@ export class KuroCatEngine {
       this.spineLean * 0.085 +
       fidgetTilt +
       curiousCock +
-      sleepTilt + this.taskPose.headRoll + this.taskPose.acknowledge * 0.13 + petPose.lean * 0.23 + this.idleStretch * 0.09;
+      sleepTilt + finish.nod * 0.08 + finish.slump * 0.07 + this.taskPose.headRoll + this.taskPose.acknowledge * 0.13 + petPose.lean * 0.23 + this.idleStretch * 0.09;
     this.headTilt = this.headTiltSpring.step(desiredHeadTilt + wakeMotion * 0.06, dt);
 
     this.petEnergy = Math.max(0, this.petEnergy - dt * (this.cursorOverCat ? 0.22 : 1.15));
     this.lastDt = dt;
     const purring = this.petEnergy > 0.3 && !this.isCross;
-    const wantSquint = purring ? 1 : Math.max(petPose.tap, petPose.contentment * 0.85, this.idleStretch * 0.7);
+    const wantSquint = purring ? 1 : Math.max(petPose.tap, petPose.contentment * 0.85, this.idleStretch * 0.7, finish.slump * 0.7);
     this.squintAmount += (wantSquint - this.squintAmount) * (1 - Math.exp(-12 * dt));
     const wantPrivacy = this.privacyMode ? 1 : 0;
     this.privacyClose += (wantPrivacy - this.privacyClose) * (1 - Math.exp(-14 * dt));

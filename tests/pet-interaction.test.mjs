@@ -7,7 +7,7 @@ const source = new URL('../src/petInteraction.ts', import.meta.url);
 const { outputText } = ts.transpileModule(readFileSync(source, 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020 },
 });
-const { TaskMotion, idleDelaySeconds, SleepTransition, PetGesture, isPetTap, bendTail, pawSideAt, isWakeBurst, gentleWakeAmount, taskFatiguePose } = await import(
+const { TaskFinish, TaskMotion, idleDelaySeconds, SleepTransition, PetGesture, isPetTap, bendTail, pawSideAt, isWakeBurst, gentleWakeAmount, taskFatiguePose } = await import(
   `data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`
 );
 
@@ -273,4 +273,13 @@ test('extended strokes vary their accent at a bounded rate and all resting value
   gesture.clear();
   assert.equal(gesture.pose(4200).contentment,0);
   assert.equal(gesture.pose(4200).look,0);
+});
+
+
+test('completion poses play once and yield immediately to real interaction', () => {
+  const finish=new TaskFinish();
+  finish.start('nod',1000);assert.ok(finish.pose(1400).nod>0);assert.equal(finish.pose(3000).nod,0);
+  finish.start('stretch',3000);assert.ok(finish.pose(4000).stretch>0);assert.equal(finish.pose(6500).stretch,0);
+  finish.start('tired',7000);assert.ok(finish.pose(7800).slump>0);
+  finish.clear();assert.equal(finish.pose(7900).slump,0);
 });

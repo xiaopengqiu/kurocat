@@ -34,12 +34,12 @@ html.win7-ulw-mode .tail-picker-bar {
 
 #pet-canvas,
 #pet-canvas-3d {
-  /* Stable headroom: notifications appearing must not move the pet or hit targets. */
+  /* The full notification stack gets its own region above the pet. */
   position: absolute;
-  top: 14px;
+  top: var(--pet-notification-inset, 14px);
   display: block;
   width: 100vw;
-  height: calc(100vh - 14px);
+  height: calc(100vh - var(--pet-notification-inset, 14px));
   background: transparent;
 }
 
@@ -57,10 +57,10 @@ html.win7-ulw-mode #pet-canvas {
 
 #cat-switch-stage {
   position: fixed;
-  top: 14px;
+  top: var(--pet-notification-inset, 14px);
   left: 0;
   width: 100%;
-  height: calc(100% - 14px);
+  height: calc(100% - var(--pet-notification-inset, 14px));
   overflow: hidden;
   pointer-events: none;
 }

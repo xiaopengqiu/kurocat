@@ -225,6 +225,27 @@ export class TaskMotion {
   }
 }
 
+export type TaskFinishStyle = 'nod' | 'stretch' | 'tired';
+
+/** One-shot completion gesture; real interaction can cancel the complete envelope. */
+export class TaskFinish {
+  private at = -Infinity;
+  private style: TaskFinishStyle = 'nod';
+  start(style: TaskFinishStyle, now: number): void { this.style = style; this.at = now; }
+  clear(): void { this.at = -Infinity; }
+  pose(now: number) {
+    const age = now - this.at;
+    const duration = this.style === 'nod' ? 1000 : this.style === 'stretch' ? 2800 : TASK_FATIGUE_MS;
+    const amount = smoothUnit(age / (this.style === 'nod' ? 200 : 600)) * smoothUnit((duration - age) / 650);
+    return {
+      active: age >= 0 && age < duration,
+      nod: this.style === 'nod' ? amount : 0,
+      stretch: this.style === 'stretch' ? amount : 0,
+      slump: this.style === 'tired' ? amount : 0,
+    };
+  }
+}
+
 export function taskFatiguePose(elapsedMs: number): { slump: number; breath: number; eyelids: number } {
   return {
     slump: smoothUnit(elapsedMs / 560) * smoothUnit((TASK_FATIGUE_MS - elapsedMs) / 540),

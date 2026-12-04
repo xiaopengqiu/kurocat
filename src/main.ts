@@ -1,7 +1,7 @@
 import { bindHolidayControls, syncHolidayControls } from './holidayPreferences';
 import { holidayRuntime, type HolidayPreferences, type HolidayTheme } from './holiday';
 import './style.css';
-import { showPetNotification, setUpdateNotificationText } from './petNotifications';
+import { showPetNotification, setUpdateNotificationText, observePetNotificationSpace, bindNotificationDetails } from './petNotifications';
 import { CAT_SWITCH_MS, CatSwitchAnimation, type CatSwitchStyle } from './catSwitch';
 import { bindIdleControls, syncIdleControls } from './idlePreferences';
 import { idleDelaySeconds, isPetTap, type PawSide } from './petInteraction';
@@ -79,6 +79,8 @@ type InputEvent =
 interface WindowCursorInfo {
   relX: number;
   relY: number;
+  windowRelX?: number;
+  windowRelY?: number;
   insideWindow: boolean;
   overCat: boolean;
   altOverride?: boolean;
@@ -219,6 +221,9 @@ const agentCompanion = new AgentCompanionController({
   allowHighFive: () => !settings.clickThroughLocked && !tailPickerOpen,
 });
 
+const agentDetails = agentBubbleEl ? bindNotificationDetails(agentBubbleEl,
+  active => agentCompanion.setBubbleHovered(active)) : null;
+
 window.addEventListener('resize', () => {
   catSwitch.cancel();
   engine3d?.resize();
@@ -243,6 +248,7 @@ function bindCanvas3dListeners(el: HTMLCanvasElement): void {
       if (active3d) {
         active3d = false;
         agentCompanion.refreshTarget();
+        window.dispatchEvent(new Event('pet-renderer-change'));
         canvas3d.classList.add('hidden');
         canvas.classList.remove('hidden');
         engine.resize();
@@ -376,6 +382,7 @@ function activateRenderEngine(): void {
       engine.start();
       active3d = false;
       agentCompanion.refreshTarget();
+      window.dispatchEvent(new Event('pet-renderer-change'));
     }
     schedule3dDisposeIf2D();
     return;
@@ -398,6 +405,7 @@ function activateRenderEngine(): void {
       engine3d.start();
       active3d = true;
       agentCompanion.refreshTarget();
+      window.dispatchEvent(new Event('pet-renderer-change'));
     }
     return;
   }
@@ -428,6 +436,7 @@ function activateRenderEngine(): void {
         webgl3dUnavailable = true;
         active3d = false;
         agentCompanion.refreshTarget();
+        window.dispatchEvent(new Event('pet-renderer-change'));
         replaceCanvas3d();
         canvas3d.classList.add('hidden');
         canvas.classList.remove('hidden');
@@ -1109,13 +1118,11 @@ async function bootstrap(): Promise<void> {
   let lastBannerBounds = '';
   const notificationStack = updateToastEl.parentElement!;
   const syncUpdateBannerBounds = () => {
-    // Layout offsets stay stable during the pill's entrance animation.
-    const { offsetLeft, offsetTop, offsetWidth, offsetHeight } = updateToastEl;
+    agentDetails?.refresh();
+    const rect = updateToastEl.getBoundingClientRect();
     const bounds = updateToastEl.matches('.hidden, .passive') ? null : [
-      offsetLeft / window.innerWidth,
-      (offsetTop + notificationStack.offsetTop) / window.innerHeight,
-      (offsetLeft + offsetWidth) / window.innerWidth,
-      (offsetTop + notificationStack.offsetTop + offsetHeight) / window.innerHeight,
+      rect.left / window.innerWidth, rect.top / window.innerHeight,
+      rect.right / window.innerWidth, rect.bottom / window.innerHeight,
     ];
     const key = bounds?.join(',') ?? '';
     if (key !== lastBannerBounds) {
@@ -1123,6 +1130,11 @@ async function bootstrap(): Promise<void> {
       void invoke('set_update_banner_bounds', { bounds });
     }
   };
+  observePetNotificationSpace(notificationStack, () => {
+    catSwitch.cancel();
+    if (active3d && engine3d) engine3d.resize();
+    else engine.resize();
+  }, () => (active3d && engine3d ? engine3d : engine).getNotificationAnchor(), syncUpdateBannerBounds);
   new MutationObserver(syncUpdateBannerBounds).observe(notificationStack, {
     childList: true,
     subtree: true,
@@ -1458,6 +1470,9 @@ async function bootstrap(): Promise<void> {
   let lastPetHover = false;
   await listen<WindowCursorInfo>('kuro-cursor', (ev) => {
     const c = ev.payload;
+    if (typeof c.windowRelX === 'number' && typeof c.windowRelY === 'number') {
+      agentDetails?.pointer(c.windowRelX * window.innerWidth, c.windowRelY * window.innerHeight);
+    }
     altOverride = Boolean(c.altOverride);
     if (active3d && engine3d) engine3d.onWindowCursor(c.relX, c.relY, c.overCat);
     else engine.onWindowCursor(c.relX, c.relY, c.overCat);

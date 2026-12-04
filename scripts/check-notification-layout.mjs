@@ -20,7 +20,7 @@ const cssLinks = html => [...html.matchAll(/<link[^>]+rel="stylesheet"[^>]*>/g)]
 const noticeHtml = (await readFile(path.join(root, 'index.html'), 'utf8')).split('    <div class="pet-notifications">')[1].split('    <div id="tail-picker-bar"')[0];
 const setup = `<script type="module">
 import { AgentCompanionController } from '/agent.js';
-import { setUpdateNotificationText, showPetNotification } from '/notices.js';
+import { setUpdateNotificationText, showPetNotification, observePetNotificationSpace, bindNotificationDetails } from '/notices.js';
 let now=1000, next=0; const tasks=new Map();
 performance.now=()=>now;
 window.setTimeout=(cb,ms)=>{tasks.set(++next,{cb,at:now+ms});return next};
@@ -28,7 +28,13 @@ window.clearTimeout=id=>tasks.delete(id);
 const target={onKeyDown(){},onKeyUp(){},triggerCrossDemo(){},triggerCuriousDemo(){},triggerWakeDemo(){},triggerTaskCompletion(){},clearTaskCompletion(){}};
 const bubble=document.querySelector('#agent-bubble');
 const controller=new AgentCompanionController({bubbleEl:bubble,getTarget:()=>target,allowSound:()=>false,is3DTarget:()=>false});
+const stack=document.querySelector('.pet-notifications');
+let stopLayout;const layout=anchored=>{stopLayout?.();if(stack)stopLayout=observePetNotificationSpace(stack,()=>{},anchored?()=>window.mockHead:null)};layout(false);
+const details=bindNotificationDetails(bubble,active=>controller.setBubbleHovered(active));
 window.testNotice={
+ anchor(head){window.mockHead=head;layout(Boolean(head))},
+ hover(){const r=bubble.getBoundingClientRect();details.pointer(r.x+r.width/2,r.y+r.height/2)},
+ leave(){details.pointer(-1,-1)},
  event: props=>controller.handleEvent({kind:'status',source:'Very long third-party client name',autoType:false,...props}),
  advance(ms){const to=now+ms;for(let n=0;n<1000;n++){const due=[...tasks].filter(([,t])=>t.at<=to).sort((a,b)=>a[1].at-b[1].at)[0];if(!due)break;now=due[1].at;tasks.delete(due[0]);due[1].cb()}now=to},
  update(text,percent,buttons=false){const el=document.querySelector('#update-toast');setUpdateNotificationText(document.querySelector('#update-toast-text'),text,percent);document.querySelectorAll('.update-toast-btn,.update-toast-close').forEach(b=>b.classList.add('hidden'));if(buttons){document.querySelector('#btn-toast-open').classList.remove('hidden');document.querySelector('#btn-toast-close').classList.remove('hidden')}showPetNotification(el)},
@@ -45,7 +51,7 @@ const server = createServer(async (req, res) => {
       body = '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' + cssLinks(obs ? obsHtml : mainHtml)
         + (obs ? obsHtml.match(/<style>([\s\S]*?)<\/style>/)[0] : '')
         + '<style>body{background:#17191e!important}*{animation:none!important}</style>'
-        + (obs ? '<div id="agent-bubble" class="agent-bubble hidden"></div>' : '<div class="pet-notifications">' + noticeHtml) + setup;
+        + (obs ? '<div id="agent-bubble" class="agent-bubble hidden"></div>' : '<canvas id="pet-canvas"></canvas><div id="cat-switch-stage"></div><div class="pet-notifications">' + noticeHtml) + setup;
     } else if (url.pathname.startsWith('/assets/')) { body = await readFile(path.join(dist, url.pathname)); type = url.pathname.endsWith('.css') ? 'text/css' : 'text/javascript'; }
     else { res.writeHead(404).end(); return; }
     res.writeHead(200, {'Content-Type':type+'; charset=utf-8'}).end(body);
@@ -65,7 +71,7 @@ try {
   let id=0; const pending=new Map();
   ws.onmessage=event=>{const m=JSON.parse(event.data);if(m.id){pending.get(m.id)?.(m);pending.delete(m.id)}};
   const call=(method,params={})=>new Promise(resolve=>{pending.set(++id,resolve);ws.send(JSON.stringify({id,method,params}))});
-  const evaluate=async expression=>{const r=await call('Runtime.evaluate',{expression,returnByValue:true});assert.ok(!r.result?.exceptionDetails,JSON.stringify(r.result?.exceptionDetails));return r.result?.result?.value};
+  const evaluate=async expression=>{const r=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});assert.ok(!r.result?.exceptionDetails,JSON.stringify(r.result?.exceptionDetails));return r.result?.result?.value};
   let checks=0;
   for(const surface of ['desktop','obs'])for(const width of [100,180,260,378,420]) {
     await call('Emulation.setDeviceMetricsOverride',{width,height:440,deviceScaleFactor:2,mobile:false});
@@ -73,18 +79,19 @@ try {
     for(let i=0;i<100&&!await evaluate('Boolean(window.testNotice)');i++)await wait(20);
     assert.ok(await evaluate('Boolean(window.testNotice)'),'fixture did not initialize');
     const check=async label=>{
+      await evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
       const failures=await evaluate(`(()=>{
         const errors=[];const bubble=document.querySelector('#agent-bubble');const rect=bubble.getBoundingClientRect();
         const label=bubble.querySelector('.agent-bubble-label');
         if(label&&label.clientHeight>parseFloat(getComputedStyle(label).lineHeight)+1)errors.push('wrapped status caption');
-        const timer=bubble.querySelector('.agent-bubble-elapsed');
+        const timer=bubble.classList.contains('hidden')?null:bubble.querySelector('.agent-bubble-elapsed');
         if(timer){
           if(timer.textContent!==timer.textContent.trim())errors.push('extra timer whitespace');
           if(parseFloat(getComputedStyle(timer).paddingInlineStart)>5)errors.push('excessive divider padding');
           if(timer.getBoundingClientRect().left-label.getBoundingClientRect().right>5.5)errors.push('excessive caption/timer gap');
         }
         if(rect.left<0||rect.right>innerWidth)errors.push('bubble outside viewport');
-        const children=[...bubble.children].filter(el=>getComputedStyle(el).display!=='none');
+        const children=(bubble.classList.contains('hidden')?[]:[...bubble.children]).filter(el=>getComputedStyle(el).display!=='none');
         for(let i=0;i<children.length;i++){
           const el=children[i],r=el.getBoundingClientRect();
           if(r.left<rect.left||r.right>rect.right)errors.push(el.className+' outside bubble');
@@ -95,12 +102,22 @@ try {
         const update=document.querySelector('#update-toast');
         if(update&&!update.classList.contains('hidden')){
           const ur=update.getBoundingClientRect();if(ur.right>innerWidth||ur.left<0)errors.push('update outside viewport');
-          if(!(ur.bottom+3<=rect.top||rect.bottom+3<=ur.top))errors.push('overlapping notices');
+          if(!bubble.classList.contains('hidden')&&!(ur.bottom+3<=rect.top||rect.bottom+3<=ur.top))errors.push('overlapping notices');
           for(const el of update.querySelectorAll('span,button')){
             if(getComputedStyle(el).display==='none')continue;const r=el.getBoundingClientRect();
             if(r.left<ur.left||r.right>ur.right||r.bottom>ur.bottom)errors.push(el.className+' outside update');
             if(el.classList.contains('update-toast-progress')&&el.scrollWidth>el.clientWidth+1)errors.push('clipped percent');
           }
+        }
+        const stack=document.querySelector('.pet-notifications');
+        if(stack){
+          const visible=[...stack.children].filter(el=>el.getBoundingClientRect().height>0);
+          const bottom=stack.getBoundingClientRect().bottom;
+          const canvas=document.querySelector('#pet-canvas').getBoundingClientRect();
+          const stage=document.querySelector('#cat-switch-stage').getBoundingClientRect();
+          if(!window.mockHead&&(visible.length>1||stack.getBoundingClientRect().height>27)&&canvas.top<bottom+7.5)errors.push('notices overlap pet region');
+          if(visible.length<=1&&stack.getBoundingClientRect().height<=27&&canvas.top!==14)errors.push('compact layout not restored');
+          if(canvas.top!==stage.top||canvas.height!==stage.height)errors.push('switch stage misaligned');
         }
         return errors;
       })()`);
@@ -124,11 +141,53 @@ try {
       await evaluate(`testNotice.update('⏳ 正在下载名字很长的安装包以及附加资源文件',73)`);
       assert.equal(await evaluate(`document.querySelector('.update-toast-progress')?.textContent`),'73%');
       await check('download + AI');
+      const petTop=await evaluate(`document.querySelector('#pet-canvas').getBoundingClientRect().top`);
+      for(const progress of [7,73,100]){
+        await evaluate(`testNotice.update('⏳ 正在下载名字很长的安装包以及附加资源文件',${progress})`);
+        await check('download progress '+progress);
+        assert.equal(await evaluate(`document.querySelector('#pet-canvas').getBoundingClientRect().top`),petTop,`progress must not move the pet (${width}px, ${progress}%)`);
+      }
       await evaluate(`testNotice.update('⚠ 下载遇到网络问题，请稍后重试或打开发布页检查最新版本',null,true)`);
       await check('error + action buttons + AI');
       // Reverse arrival order must still leave a gap between notices.
       await evaluate(`document.querySelector('#agent-bubble').classList.add('hidden');testNotice.event({status:'waiting',text:'等待确认操作'})`);
       await check('reverse stack order');
+      await evaluate(`document.querySelector('#agent-bubble').classList.add('hidden')`);
+      await check('tall update alone');
+      await evaluate(`document.querySelector('#update-toast').classList.add('hidden');testNotice.event({status:'thinking',text:'思考中…'})`);
+      await check('restore compact bubble');
+      await evaluate(`document.querySelector('#agent-bubble').classList.add('hidden')`);
+      await check('restore no notices');
+      await evaluate(`testNotice.event({status:'thinking',text:'思考中…'});testNotice.anchor({x:innerWidth*.6,y:260});window.dispatchEvent(new Event('resize'))`);
+      await evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
+      await wait(300);
+      const anchored=await evaluate(`(()=>{const r=document.querySelector('.pet-notifications').getBoundingClientRect();return {x:r.x+r.width/2,bottom:r.bottom,width:r.width}})()`);
+      assert.ok(Math.abs(anchored.bottom-250)<=1,'bubble should sit 10px above ears');
+      if(anchored.width/2<width*.4)assert.ok(Math.abs(anchored.x-width*.6)<=1,'bubble should center on head, not viewport');
+      checks++;
+      await evaluate(`testNotice.update('正在下载',73)`);
+      await check('reuse headroom for stacked notices');
+      assert.equal(await evaluate(`document.querySelector('#pet-canvas').getBoundingClientRect().top`),14,'ample headroom must preserve pet size');
+      await evaluate(`testNotice.anchor(null);document.querySelector('#update-toast').classList.add('hidden');window.dispatchEvent(new Event('resize'))`);
+      await evaluate(`testNotice.event({status:'working',command:{phase:'start',id:'timer-width',displayTitle:'运行验证流程'},ttlMs:300000});testNotice.advance(59000)`);
+      await check('59-second timer');
+      const timerWidth=await evaluate(`document.querySelector('.agent-bubble-elapsed').getBoundingClientRect().width`);
+      await evaluate(`testNotice.advance(1000)`);
+      await check('minute boundary');
+      assert.equal(await evaluate(`document.querySelector('.agent-bubble-elapsed').getBoundingClientRect().width`),timerWidth,'timer width changes at minute boundary');
+      const geometry=await evaluate(`document.querySelector('#pet-canvas').getBoundingClientRect().top`);
+      await evaluate('testNotice.hover()');
+      assert.ok(await evaluate(`!document.querySelector('.pet-notification-details').hidden`),'hover should show details');
+      assert.equal(await evaluate(`document.querySelector('#pet-canvas').getBoundingClientRect().top`),geometry,'hover must not resize pet');
+      await evaluate('testNotice.leave()');
+      assert.ok(await evaluate(`document.querySelector('.pet-notification-details').hidden`));
+      await evaluate(`testNotice.update('正在下载',7);testNotice.event({status:'waiting',text:'等你确认操作'})`);
+      await check('important notice nearest pet');
+      assert.ok(await evaluate(`document.querySelector('#agent-bubble').getBoundingClientRect().top>document.querySelector('#update-toast').getBoundingClientRect().top`));
+      await evaluate(`testNotice.event({status:'working',text:'命令执行中'})`);
+      await check('download above low priority content');
+      assert.ok(await evaluate(`document.querySelector('#agent-bubble').getBoundingClientRect().top<document.querySelector('#update-toast').getBoundingClientRect().top`));
+      checks+=3;
     }
     if(width===378){const shot=await call('Page.captureScreenshot',{format:'png'});await writeFile(path.join(tmpdir(),`kurocat-notifications-${surface}.png`),Buffer.from(shot.result.data,'base64'))}
   }

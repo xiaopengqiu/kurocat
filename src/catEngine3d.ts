@@ -12,7 +12,7 @@ import type { KeyboardLayoutId } from './keyboardLayout';
 import type { KeyboardOrientation, TailKeyMode } from './catEngine';
 import { DEFAULT_TAIL_KEY_IDS } from './catEngine';
 import { catAudio } from './audio';
-import { TaskMotion, bendTail, gentleWakeAmount, idleTailSwing, isWakeBurst, pawSideAt, PetGesture, SleepTransition, TASK_FATIGUE_MS, taskFatiguePose, type PawSide } from './petInteraction';
+import { TaskFinish, type TaskFinishStyle, TaskMotion, bendTail, gentleWakeAmount, idleTailSwing, isWakeBurst, pawSideAt, PetGesture, SleepTransition, TASK_FATIGUE_MS, taskFatiguePose, type PawSide } from './petInteraction';
 import {
   FurShaderSystem,
   resolveFurPalette3D,
@@ -2262,6 +2262,7 @@ export class KuroCatEngine3D {
   }
 
   private readonly taskMotion = new TaskMotion();
+  private readonly taskFinish = new TaskFinish();
   private taskWorking = false;
   private taskWaiting = false;
   private petArmTuck = 0;
@@ -2303,6 +2304,7 @@ export class KuroCatEngine3D {
   }
 
   public pauseTaskMotion(): void {
+    this.clearTaskCompletion();
     this.taskMotion.pause(performance.now());
   }
 
@@ -2315,8 +2317,9 @@ export class KuroCatEngine3D {
     this.taskMotion.interrupt(performance.now());
   }
 
-  public triggerTaskCompletion(tired: boolean, invite: boolean): boolean {
+  public triggerTaskCompletion(tired: boolean, invite: boolean, style: TaskFinishStyle = tired ? 'tired' : 'nod'): boolean {
     if (this.privacyMode) return false;
+    if (!holidayReducedMotion?.matches) this.taskFinish.start(style, performance.now());
     invite = invite && !holidayReducedMotion?.matches;
     tired = tired && !holidayReducedMotion?.matches;
     if (tired) {
@@ -2326,15 +2329,17 @@ export class KuroCatEngine3D {
       this.petting = false;
       this.taskFatigueAt = performance.now();
     } else {
-      this.triggerHappyDemo();
+      this.triggerWakeDemo();
+      this.idleAct = null;
     }
     if (invite) {
-      this.petGesture.inviteHighFive(performance.now(), 'right', tired ? TASK_FATIGUE_MS : 0);
+      this.petGesture.inviteHighFive(performance.now(), 'right', tired ? TASK_FATIGUE_MS : style === 'stretch' ? 2800 : 0);
     }
     return invite;
   }
 
   public clearTaskCompletion(): void {
+    this.taskFinish.clear();
     this.taskFatigueAt = -Infinity;
     this.petGesture.clearHighFiveInvitation();
   }
@@ -2494,6 +2499,27 @@ export class KuroCatEngine3D {
     this.lastMouse = this.elapsed;
     this.paws.L.lastActive = this.elapsed;
     this.desk.pulseScrollWheel();
+  }
+
+  public getNotificationAnchor(): { x: number; y: number } | null {
+    // The camera fit is established on the first rendered update, and again after resize.
+    if (!this.lastCamKey) return null;
+    const rect = this.canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    this.headMount.updateWorldMatrix(true, true);
+    this.camera.updateMatrixWorld();
+    const center = new THREE.Vector3().setFromMatrixPosition(this.headMount.matrixWorld).project(this.camera);
+    let top = Infinity;
+    for (const ear of this.ears) {
+      const geometry = ear.mesh.geometry;
+      if (!geometry.boundingBox) geometry.computeBoundingBox();
+      const box = geometry.boundingBox!;
+      for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) {
+        const point = new THREE.Vector3(x, y, z).applyMatrix4(ear.mesh.matrixWorld).project(this.camera);
+        top = Math.min(top, rect.top + (1 - point.y) * rect.height / 2);
+      }
+    }
+    return { x: rect.left + (1 + center.x) * rect.width / 2, y: top };
   }
 
   public pawTapSide(clientX: number, clientY: number): PawSide | null {
@@ -2850,13 +2876,15 @@ export class KuroCatEngine3D {
 
     const sleepAfterMs = this.idleDelayMs ?? (this.embedded ? 18_000 : 28_000);
     const idleSec = t - this.lastInput;
+    if (this.privacyMode || this.petting || holidayReducedMotion?.matches) this.clearTaskCompletion();
+    const finish = this.taskFinish.pose(this.lastFrameMs);
     const fatigueAge = this.lastFrameMs - this.taskFatigueAt;
     const fatigue = taskFatiguePose(fatigueAge);
-    const canSleep = !this.taskWorking && !this.taskWaiting && !this.privacyMode && !this.petting && fatigueAge >= TASK_FATIGUE_MS;
+    const canSleep = !finish.active && !this.taskWorking && !this.taskWaiting && !this.privacyMode && !this.petting && fatigueAge >= TASK_FATIGUE_MS;
     const canStretch = this.idleDelayMs !== undefined && this.idleAnimationsEnabled && !this.gameActive;
     const idleMs = this.idleDelayMs === undefined ? idleSec * 1000 : this.lastFrameMs - this.lastInputAtMs;
     const sleep = this.sleepTransition.update(canSleep ? idleMs : 0, sleepAfterMs, canStretch, canSleep && this.asleep);
-    this.idleStretch = sleep.stretch;
+    this.idleStretch = Math.max(sleep.stretch, finish.stretch);
     if (sleep.asleep && !this.asleep) {
       this.asleep = true;
       this.isCross = false;
@@ -3038,6 +3066,7 @@ export class KuroCatEngine3D {
     targetRoll += petPose.lean * 0.22 + this.taskPose.headRoll;
     targetPitch += this.taskPose.lookDown * 0.09;
     targetGazeY = mix(targetGazeY, -0.5, this.taskPose.lookDown);
+    targetPitch += finish.nod * 0.12;
     targetPitch += this.idleStretch * 0.18 - petPose.tap * 0.1 + fatigue.slump * 0.21 - fatigue.breath * 0.055;
     targetRoll = mix(targetRoll, 0.065, fatigue.slump);
     targetGazeY = mix(targetGazeY, -0.44, fatigue.eyelids);
