@@ -1,4 +1,4 @@
-import { resolveHoliday, type HolidayPreferences, type HolidayTheme } from './holiday';
+import { isHolidayTheme, resolveHoliday, type HolidayPreferences, type HolidayTheme } from './holiday';
 import { t } from './i18n';
 
 export function syncHolidayControls(settings: HolidayPreferences & { catBreed?: string }): void {
@@ -18,7 +18,7 @@ export function syncHolidayControls(settings: HolidayPreferences & { catBreed?: 
 export function bindHolidayControls(update: (patch: HolidayPreferences) => Promise<void>, preview: (theme: HolidayTheme) => void): void {
   document.querySelector<HTMLSelectElement>('#holiday-mode')?.addEventListener('change', event => {
     const mode = (event.target as HTMLSelectElement).value;
-    if (mode === 'auto' || mode === 'off' || mode === 'christmas' || mode === 'lunar-new-year') void update({ holidayMode: mode });
+    if (mode === 'auto' || mode === 'off' || isHolidayTheme(mode)) void update({ holidayMode: mode });
   });
   document.querySelector<HTMLSelectElement>('#holiday-effects')?.addEventListener('change', event => {
     const effects = (event.target as HTMLSelectElement).value;
@@ -27,7 +27,7 @@ export function bindHolidayControls(update: (patch: HolidayPreferences) => Promi
   document.querySelectorAll<HTMLButtonElement>('[data-holiday-preview]').forEach(button => {
     button.addEventListener('click', () => {
       const theme = button.dataset.holidayPreview;
-      if (theme === 'christmas' || theme === 'lunar-new-year') preview(theme);
+      if (isHolidayTheme(theme)) preview(theme);
     });
   });
 }

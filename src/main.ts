@@ -1,3 +1,5 @@
+import { PlayControls } from './playControls';
+import type { PlayAction } from './petPlay';
 import { bindHolidayControls, syncHolidayControls } from './holidayPreferences';
 import { holidayRuntime, type HolidayPreferences, type HolidayTheme } from './holiday';
 import './style.css';
@@ -64,6 +66,7 @@ interface AppSettings extends HolidayPreferences {
   fpsCap?: number;
   idleDelaySeconds?: number;
   idleAnimationsEnabled?: boolean;
+  deskToyEnabled?: boolean;
   language?: string;
 }
 
@@ -367,6 +370,7 @@ function syncEngine3DState(): void {
   engine3d.setTailKeyConfig(tailMode, tailIds);
   engine3d.setPrivacyMode(privacyActive);
   engine3d.setFpsCap(settings.fpsCap === 30 ? 30 : 0);
+  engine3d.setDeskToy(settings.deskToyEnabled === true);
   engine3d.setIdlePreferences(idleDelaySeconds(settings.idleDelaySeconds), settings.idleAnimationsEnabled !== false);
   engine3d.resize();
 }
@@ -375,6 +379,7 @@ function activateRenderEngine(): void {
   const want3d = wants3DNow();
   if (!want3d) {
     if (active3d) {
+      engine3d?.stopPetPlay();
       engine3d?.stop();
       canvas3d.classList.add('hidden');
       canvas.classList.remove('hidden');
@@ -397,6 +402,7 @@ function activateRenderEngine(): void {
   if (engine3d) {
     syncEngine3DState();
     if (!active3d) {
+      engine.stopPetPlay();
       engine.stop();
       engine.releaseCachedResources();
       canvas.classList.add('hidden');
@@ -509,6 +515,7 @@ function syncMenuUI(): void {
   };
   setCheck('chk-privacy', settings.privacyPasswordGuard !== false);
   setCheck('chk-bubbles', settings.showKeyBubbles);
+  setCheck('chk-play-toy', settings.deskToyEnabled === true);
   setCheck('chk-lock', settings.clickThroughLocked);
   setCheck('chk-sound', settings.soundEnabled);
   setCheck('chk-top', settings.alwaysOnTop);
@@ -610,6 +617,8 @@ function syncMenuUI(): void {
   engine.setFpsCap(fpsCapNum);
   const idleDelay = idleDelaySeconds(settings.idleDelaySeconds);
   const idleAnimations = settings.idleAnimationsEnabled !== false;
+  engine.setDeskToy(settings.deskToyEnabled === true);
+  engine3d?.setDeskToy(settings.deskToyEnabled === true);
   engine.setIdlePreferences(idleDelay, idleAnimations);
   engine3d?.setIdlePreferences(idleDelay, idleAnimations);
   engine3d?.setFpsCap(fpsCapNum);
@@ -1077,6 +1086,10 @@ async function triggerManualUpdateCheck(): Promise<void> {
 }
 
 async function bootstrap(): Promise<void> {
+  const playControls = new PlayControls(() => active3d && engine3d ? engine3d : engine,
+    () => !privacyActive && !tailPickerOpen && (!settings.clickThroughLocked || altOverride),
+    bounds => { void invoke('set_pet_play_bounds', { bounds }); syncWin7OverlayFn?.(false); }, closeContextMenu);
+  await listen<PlayAction>('pet-play', event => playControls.start(event.payload));
   bindIdleControls(() => settings, applySettingsPatch);
   bindHolidayControls(applySettingsPatch, theme => { holidayRuntime.preview(theme); closeContextMenu(); });
   await listen<HolidayTheme>('holiday-preview', event => holidayRuntime.preview(event.payload));
@@ -1227,7 +1240,7 @@ async function bootstrap(): Promise<void> {
     let angryCat: HTMLCanvasElement | null = null;
     let outgoingFrames: HTMLCanvasElement[] | null = null;
     let switchStyle: CatSwitchStyle = 'grumpy';
-    if (changedBreed || changedView) catSwitch.cancel();
+    if (changedBreed || changedView) { catSwitch.cancel(); target.stopPetPlay(); }
     if (changedBreed && animateCatSwitch) {
       const now = performance.now();
       const repeated = now - lastManualCatSwitchAt < CAT_SWITCH_MS;
@@ -1472,6 +1485,7 @@ async function bootstrap(): Promise<void> {
     const c = ev.payload;
     if (typeof c.windowRelX === 'number' && typeof c.windowRelY === 'number') {
       agentDetails?.pointer(c.windowRelX * window.innerWidth, c.windowRelY * window.innerHeight);
+      (active3d && engine3d ? engine3d : engine).petPlayPointer(c.windowRelX * window.innerWidth, c.windowRelY * window.innerHeight);
     }
     altOverride = Boolean(c.altOverride);
     if (active3d && engine3d) engine3d.onWindowCursor(c.relX, c.relY, c.overCat);
@@ -1663,6 +1677,9 @@ async function bootstrap(): Promise<void> {
       case 'toggle-privacy':
         void applySettingsPatch({ privacyPasswordGuard: !(settings.privacyPasswordGuard !== false) });
         break;
+      case 'toggle-play-toy':
+        void applySettingsPatch({ deskToyEnabled: !settings.deskToyEnabled });
+        break;
       case 'toggle-bubbles':
         void applySettingsPatch({ showKeyBubbles: !settings.showKeyBubbles });
         break;
@@ -1776,6 +1793,10 @@ async function bootstrap(): Promise<void> {
           }
         }
 
+        document.querySelectorAll<HTMLElement>('.pet-play-stop:not([hidden])').forEach(control => {
+          const r = control.getBoundingClientRect();
+          rects.push(Math.floor(r.left * dpr), Math.floor(r.top * dpr), Math.ceil(r.right * dpr), Math.ceil(r.bottom * dpr), Math.round(10 * dpr));
+        });
         const key = rects.join(',');
         if (!focusMenu && key === lastOverlayKey) return;
         lastOverlayKey = key;

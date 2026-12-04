@@ -11,13 +11,17 @@ const fixture = (_req,res)=>{
 res.setHeader('Content-Type','text/html; charset=utf-8');
 res.end(`<meta charset="utf-8"><style>html,body{background:#17191e!important}</style><body style="background:#17191e;margin:0"><canvas id="pet-canvas"></canvas><div class="pet-notifications"><div id="download" class="update-toast hidden"><span class="update-toast-text"></span></div><div id="agent-bubble" class="agent-bubble hidden"></div></div><script type="module">
 import '/src/style.css';
+import {holidayRuntime} from '/src/holiday.ts';
 import { KuroCatEngine } from '/src/catEngine.ts';
 import { KuroCatEngine3D } from '/src/catEngine3d.ts';
 import {observePetNotificationSpace,showPetNotification,setUpdateNotificationText} from '/src/petNotifications.ts';
 const mode=new URLSearchParams(location.search).get('mode');
+const theme=new URLSearchParams(location.search).get('theme')||'off';holidayRuntime.configure({holidayMode:theme,holidayEffects:'off'});
 const canvas=document.querySelector('canvas');
 const engine=new (mode==='3d'?KuroCatEngine3D:KuroCatEngine)(canvas,{embedded:false});
 engine.setTaskWorking(true); engine.start();
+await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+window.chooseTheme=theme=>holidayRuntime.configure({holidayMode:theme,holidayEffects:'off'});
 observePetNotificationSpace(document.querySelector('.pet-notifications'),()=>engine.resize(),()=>{const head=engine.getNotificationAnchor();if(head&&!window.initialHead)window.initialHead=head;return head});
 const agent=document.querySelector('#agent-bubble');agent.classList.add('working');agent.innerHTML='<span class="agent-bubble-icon"></span><span class="agent-bubble-label">正在处理这一步…</span><span class="agent-bubble-elapsed">1分35秒</span>';
 showPetNotification(agent);
@@ -52,9 +56,9 @@ try {
     assert.ok(!result.result?.exceptionDetails,JSON.stringify(result.result?.exceptionDetails));
     return result.result?.result?.value;
   };
-  for(const mode of ['2d','3d']) for(const [width,height] of [[260,220],[420,440]]) {
+  for(const mode of ['2d','3d']) for(const theme of ['off','halloween','mid-autumn']) for(const [width,height] of [[260,220],[420,440]]) {
     await call('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:2,mobile:false});
-    await call('Page.navigate',{url:server.resolvedUrls.local[0]+'task-test?mode='+mode});
+    await call('Page.navigate',{url:server.resolvedUrls.local[0]+'task-test?mode='+mode+'&theme='+theme});
     for(let i=0;i<100&&!await evaluate('Boolean(window.ready)');i++)await wait(100);
     assert.ok(await evaluate('Boolean(window.ready)'),'engine fixture failed');
     await wait(1500);
@@ -66,15 +70,22 @@ try {
     assert.ok(placement.rect.left>=-1&&placement.rect.right<=width+1,'stack clipped');
     const initial=await evaluate('initialHead');
     if(initial.y>=placement.rect.height+10)assert.equal(bounds.pet,14,'ample headroom should not resize the pet');
-    assert.ok(bounds.pet<height*.35,'camera initialization excessively shrank pet: '+JSON.stringify(bounds));
+    assert.ok(bounds.pet<height*(theme === 'off' ? .35 : .65),'camera initialization excessively shrank pet: '+JSON.stringify(bounds));
     const shot=await call('Page.captureScreenshot',{format:'png'});
-    const output=path.join(tmpdir(),'kurocat-anchored-'+mode+'-'+width+'.png');
+    const output=path.join(tmpdir(),'kurocat-anchored-'+mode+'-'+theme+'-'+width+'.png');
     await writeFile(output,Buffer.from(shot.result.data,'base64'));
-    console.log(mode+' PASS '+JSON.stringify(bounds)+' '+output);
+    console.log(mode+'/'+theme+' PASS '+JSON.stringify(bounds)+' '+output);
+    if(theme==='off'&&width===420){
+      await evaluate(`chooseTheme('halloween')`);await wait(900);
+      const switched=await evaluate('probe()');
+      assert.ok(switched.head.y-switched.rect.bottom>=3,'changing outfits overlaps the bubble');
+      await evaluate(`chooseTheme('off')`);await wait(600);
+      assert.ok(await evaluate(`document.querySelector('canvas').getBoundingClientRect().top`)<=bounds.pet+8,'removing the hat must restore the previous space allocation');
+    }
     await evaluate(`document.querySelector('#download').classList.add('hidden')`);
     await wait(500);
     const solo=await call('Page.captureScreenshot',{format:'png'});
-    await writeFile(path.join(tmpdir(),'kurocat-anchored-solo-'+mode+'-'+width+'.png'),Buffer.from(solo.result.data,'base64'));
+    await writeFile(path.join(tmpdir(),'kurocat-anchored-solo-'+mode+'-'+theme+'-'+width+'.png'),Buffer.from(solo.result.data,'base64'));
   }
 
 } finally {

@@ -983,3 +983,9 @@ html.win7-ulw-mode .floating-side-menu {
 .holiday-hint, .holiday-status { display: block; font-size: 11px; line-height: 1.5; color: #999faa; overflow-wrap: anywhere; }
 .holiday-status { color: #d2d6bd; }
 .holiday-settings .kb-pill:disabled { opacity: .45; cursor: default; }
+
+.pet-play-hit, .pet-play-stop { position:fixed; z-index:9995; pointer-events:auto; cursor:pointer; }
+.pet-play-hit { border:0; border-radius:50%; background:transparent; padding:0; }
+.pet-play-hit:focus-visible { outline:2px solid #e9cd88; }
+.pet-play-stop { right:6px; bottom:5px; border:1px solid #747d57; border-radius:12px; padding:3px 9px; background:#20251eee; color:#e6edce; font:11px -apple-system,BlinkMacSystemFont,sans-serif; }
+.pet-play-hit[hidden], .pet-play-stop[hidden] { display:none; }

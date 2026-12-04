@@ -79,6 +79,10 @@
             <option value="auto" data-i18n="menu.holiday_auto">跟随节日</option>
             <option value="christmas" data-i18n="menu.holiday_keep_christmas">保持圣诞装扮</option>
             <option value="lunar-new-year" data-i18n="menu.holiday_keep_lunar">保持春节装扮</option>
+            <option value="lantern-festival" data-i18n="menu.holiday_keep_lantern-festival">保持元宵装扮</option>
+            <option value="dragon-boat" data-i18n="menu.holiday_keep_dragon-boat">保持端午装扮</option>
+            <option value="mid-autumn" data-i18n="menu.holiday_keep_mid-autumn">保持中秋装扮</option>
+            <option value="halloween" data-i18n="menu.holiday_keep_halloween">保持万圣节装扮</option>
             <option value="off" data-i18n="menu.holiday_off">关闭</option>
           </select>
           <label for="holiday-effects" data-i18n="menu.holiday_effects">氛围效果</label>
@@ -91,8 +95,12 @@
         <div class="kb-pills">
           <button class="kb-pill" data-holiday-preview="christmas" data-i18n="menu.holiday_preview_christmas" type="button">试穿圣诞装</button>
           <button class="kb-pill" data-holiday-preview="lunar-new-year" data-i18n="menu.holiday_preview_lunar" type="button">试穿春节装</button>
+          <button class="kb-pill" data-holiday-preview="lantern-festival" data-i18n="menu.holiday_preview_lantern-festival" type="button">试穿元宵装</button>
+          <button class="kb-pill" data-holiday-preview="dragon-boat" data-i18n="menu.holiday_preview_dragon-boat" type="button">试穿端午装</button>
+          <button class="kb-pill" data-holiday-preview="mid-autumn" data-i18n="menu.holiday_preview_mid-autumn" type="button">试穿中秋装</button>
+          <button class="kb-pill" data-holiday-preview="halloween" data-i18n="menu.holiday_preview_halloween" type="button">试穿万圣节装</button>
         </div>
-        <span class="holiday-hint" data-i18n="menu.holiday_hint">试穿 10 秒后恢复。雪花与金色碎光仅短暂出现，无节日音效。</span>
+        <span class="holiday-hint" data-i18n="menu.holiday_hint">试穿 10 秒后恢复。氛围和互动效果仅短暂出现，无节日音效。</span>
         <span class="holiday-status" id="holiday-status" aria-live="polite"></span>
       </div>
       <div class="menu-scale-row" id="headphone-row">
@@ -102,6 +110,15 @@
           <button class="kb-pill" data-headphonemode="auto" data-i18n="menu.headphone_auto" type="button">🎮 游戏自动</button>
           <button class="kb-pill" data-headphonemode="on" data-i18n="menu.headphone_on" type="button">🎧 常戴</button>
         </div>
+      </div>
+      <div class="menu-scale-row play-settings">
+        <span class="menu-scale-label" data-i18n="menu.play_label">互动小游戏</span>
+        <button class="menu-item" data-action="toggle-play-toy" type="button"><span data-i18n="menu.play_toy">桌边小球</span><span class="menu-check" id="chk-play-toy"></span></button>
+        <div class="kb-pills">
+          <button class="kb-pill" type="button" data-play-action="teaser" data-i18n="menu.play_teaser">逗猫棒 · 8 秒</button>
+          <button class="kb-pill" type="button" data-play-action="peek" data-i18n="menu.play_peek">躲猫猫</button>
+        </div>
+        <span class="holiday-hint" data-i18n="menu.play_hint">点击小球互动。闲置时偶尔躲猫猫；开始操作后探出头。</span>
       </div>
       <div class="menu-sep"></div>
       <button class="menu-item" data-action="toggle-privacy">

@@ -378,7 +378,7 @@ test('interrupting a turn clears its running timer and ignores late events until
   advance(15_000);
   timers.delete(tick[0]);
   tick[1].cb();
-  const scheduled = [...timers.values()].find(timer => timer.ms === 5_000);
+  const scheduled = [...timers.values()].find(timer => timer.ms === 1_000);
   assert.ok(scheduled);
   assert.match(bubble.textContent, /15秒$/);
   event('idle', { turn: { ...turn, interrupted: true } });
@@ -518,11 +518,11 @@ test('long commands rotate slowly, freeze on hover, and keep their explicit desc
   const initial = bubble.textContent;
   advance(15000); [...timers.values()].find(x=>x.ms===15000).cb();
   assert.ok(bubble.textContent.startsWith(initial));
-  advance(15000); [...timers.values()].find(x=>x.ms===5000).cb();
+  advance(15000); [...timers.values()].find(x=>x.ms===1000).cb();
   assert.ok(!bubble.textContent.startsWith(initial));
   controller.setBubbleHovered(true);
   const paused = bubble.children.find(x=>x.className==='agent-bubble-label').textContent;
-  advance(30000); [...timers.values()].find(x=>x.ms===5000).cb();
+  advance(30000); [...timers.values()].find(x=>x.ms===1000).cb();
   assert.equal(bubble.children.find(x=>x.className==='agent-bubble-label').textContent,paused);
   assert.match(bubble.title,/运行项目的完整验证流程并生成结果/);
 });
@@ -536,4 +536,23 @@ test('completion duration selects nod, stretch or tired and short completion exp
     if(ms===10000)assert.ok([...c.timers.values()].some(x=>x.ms===2600));
     c.controller.dispose();
   }
+});
+
+test('elapsed display refreshes each second and stays aligned after a delayed callback', t => {
+  const { bubble, event, timers, advance } = companion(t);
+  event('working', { command: { id:'seconds', phase:'start', displayTitle:'正在运行测试' }, ttlMs:300000 });
+  const tick = ms => {
+    const timer=[...timers.values()].find(timer=>timer.ms===ms);
+    assert.ok(timer,`missing ${ms}ms timer`);
+    return timer;
+  };
+  advance(15000);tick(15000).cb();
+  assert.match(bubble.textContent,/15秒$/);
+  advance(1000);tick(1000).cb();
+  assert.match(bubble.textContent,/16秒$/);
+  advance(1450);tick(1000).cb();
+  assert.match(bubble.textContent,/17秒$/);
+  advance(550);tick(550).cb();
+  assert.match(bubble.textContent,/18秒$/);
+  assert.match(bubble.textContent,/正在运行测试…/);
 });

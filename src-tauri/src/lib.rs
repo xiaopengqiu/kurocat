@@ -268,6 +268,7 @@ pub struct AppState {
     pub dragging: Arc<AtomicBool>,
     pub mcp_enabled: Arc<AtomicBool>,
     update_banner_bounds: Arc<Mutex<Option<[f64; 4]>>>,
+    pet_play_bounds: Arc<Mutex<Vec<[f64; 4]>>>,
     pub paused_guard: Arc<AtomicBool>,
 }
 
@@ -1085,6 +1086,11 @@ async fn start_pet_drag(app: AppHandle) -> bool {
 #[tauri::command]
 fn set_update_banner_bounds(state: State<'_, AppState>, bounds: Option<[f64; 4]>) {
     *state.update_banner_bounds.lock().unwrap() = bounds;
+}
+
+#[tauri::command]
+fn set_pet_play_bounds(state: State<'_, AppState>, bounds: Vec<[f64; 4]>) {
+    *state.pet_play_bounds.lock().unwrap() = bounds;
 }
 
 #[tauri::command]
@@ -1917,6 +1923,7 @@ fn start_hit_test_loop(
     let state = app.state::<AppState>();
     let tail_picker_bounds = state.tail_picker_bounds.clone();
     let update_banner_bounds = state.update_banner_bounds.clone();
+    let pet_play_bounds = state.pet_play_bounds.clone();
     std::thread::spawn(move || {
         let mut last_ignore: Option<bool> = None;
         let mut last_cursor: (i32, i32) = (i32::MIN, i32::MIN);
@@ -2134,12 +2141,13 @@ fn start_hit_test_loop(
                 win7_layered::set_over_cat(over_cat);
             }
 
+            let over_play = inside && pet_play_bounds.lock().unwrap().iter().any(|bounds| rect_contains(*bounds, rx, ry));
             let over_banner = inside && banner_bounds.is_some_and(|bounds| rect_contains(bounds, rx, ry));
             // The picker lives inside the pet window, unlike the separate side menu.
             let over_tail_picker =
                 inside && tail_picker_captures_cursor(picker_bounds, rx, ry, !is_win7_ulw);
 
-            let should_ignore = if is_drag || over_banner || over_tail_picker {
+            let should_ignore = if is_drag || over_banner || over_tail_picker || over_play {
                 false
             } else if effective_locked {
                 true
@@ -2808,6 +2816,7 @@ pub fn run() {
             dragging,
             mcp_enabled,
             update_banner_bounds: Arc::new(Mutex::new(None)),
+            pet_play_bounds: Arc::new(Mutex::new(Vec::new())),
             paused_guard,
         })
         .setup(move |app| {
@@ -3026,6 +3035,7 @@ pub fn run() {
             set_dragging,
             start_pet_drag,
             set_update_banner_bounds,
+            set_pet_play_bounds,
             is_win7_ulw_mode,
             win7_present_frame,
             win7_sync_overlay,

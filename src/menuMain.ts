@@ -42,6 +42,7 @@ interface AppSettings extends HolidayPreferences {
   fpsCap?: number;
   idleDelaySeconds?: number;
   idleAnimationsEnabled?: boolean;
+  deskToyEnabled?: boolean;
   language?: string;
 }
 
@@ -211,6 +212,7 @@ function syncUI(): void {
 
   setCheck('chk-privacy', settings.privacyPasswordGuard !== false);
   setCheck('chk-bubbles', settings.showKeyBubbles);
+  setCheck('chk-play-toy', settings.deskToyEnabled === true);
   setCheck('chk-lock', settings.clickThroughLocked);
   setCheck('chk-sound', settings.soundEnabled);
   setCheck('chk-top', settings.alwaysOnTop);
@@ -489,6 +491,9 @@ async function triggerManualUpdateCheck(): Promise<void> {
 }
 
 async function bootstrap(): Promise<void> {
+  document.querySelectorAll<HTMLButtonElement>('[data-play-action]').forEach(button => button.addEventListener('click', () => {
+    void emitTo('main', 'pet-play', button.dataset.playAction); closeMenu();
+  }));
   bindIdleControls(() => settings, applySettingsPatch);
   bindHolidayControls(applySettingsPatch, theme => { void emitTo('main', 'holiday-preview', theme); });
   window.setInterval(() => syncHolidayControls(settings), 60000);
@@ -588,6 +593,9 @@ async function bootstrap(): Promise<void> {
       switch (target.dataset.action) {
         case 'toggle-privacy':
           void applySettingsPatch({ privacyPasswordGuard: !(settings.privacyPasswordGuard !== false) });
+          break;
+        case 'toggle-play-toy':
+          void applySettingsPatch({ deskToyEnabled: !settings.deskToyEnabled });
           break;
         case 'toggle-bubbles':
           void applySettingsPatch({ showKeyBubbles: !settings.showKeyBubbles });

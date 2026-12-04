@@ -81,6 +81,7 @@ pub fn normalize_holiday_mode(raw: &str) -> String {
         "off" => "off".into(),
         "christmas" => "christmas".into(),
         "lunar-new-year" => "lunar-new-year".into(),
+        "lantern-festival" | "dragon-boat" | "mid-autumn" | "halloween" => raw.trim().to_ascii_lowercase(),
         _ => default_holiday_mode(),
     }
 }
@@ -250,6 +251,8 @@ pub struct AppSettings {
     pub idle_delay_seconds: u16,
     #[serde(default = "default_idle_animations_enabled")]
     pub idle_animations_enabled: bool,
+    #[serde(default)]
+    pub desk_toy_enabled: bool,
     #[serde(default = "default_language")]
     pub language: String,
 }
@@ -288,6 +291,7 @@ impl Default for AppSettings {
             fps_cap: default_fps_cap(),
             idle_delay_seconds: default_idle_delay_seconds(),
             idle_animations_enabled: default_idle_animations_enabled(),
+            desk_toy_enabled: false,
             language: default_language(),
         }
     }
@@ -608,6 +612,7 @@ mod tests {
         assert_eq!(parsed.idle_delay_seconds, 15);
         assert!(parsed.idle_animations_enabled);
         assert_eq!(parsed.holiday_mode, "auto");
+        assert!(!parsed.desk_toy_enabled);
         assert_eq!(parsed.holiday_effects, "light");
     }
 
@@ -628,6 +633,25 @@ mod tests {
         assert_eq!(normalize_holiday_mode("invalid"), "auto");
         assert_eq!(normalize_holiday_effects(" FULL "), "full");
         assert_eq!(normalize_holiday_effects("invalid"), "light");
+    }
+
+    #[test]
+    fn desk_toy_preference_can_be_enabled_and_restored() {
+        let settings = AppSettings { desk_toy_enabled: true, ..AppSettings::default() };
+        let saved = serde_json::to_value(settings).unwrap();
+        assert_eq!(saved["deskToyEnabled"], true);
+        let restored: AppSettings = serde_json::from_value(saved).unwrap();
+        assert!(restored.desk_toy_enabled);
+    }
+
+    #[test]
+    fn new_festival_preferences_survive_normalization_and_storage() {
+        for mode in ["lantern-festival", "dragon-boat", "mid-autumn", "halloween"] {
+            assert_eq!(normalize_holiday_mode(mode), mode);
+            let settings = AppSettings { holiday_mode: mode.into(), ..AppSettings::default() };
+            let parsed: AppSettings = serde_json::from_value(serde_json::to_value(settings).unwrap()).unwrap();
+            assert_eq!(parsed.holiday_mode, mode);
+        }
     }
 
     #[test]

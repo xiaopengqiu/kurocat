@@ -103,3 +103,39 @@ test('direct head taps trigger a brief effect without extending it on repeated c
   r.interact(31000);
   assert.ok(r.frame(32000, d).burst > 0);
 });
+
+test('four new themes support manual mode and a ten-second preview', () => {
+  for(const theme of ['lantern-festival','dragon-boat','mid-autumn','halloween']){
+    assert.equal(resolveHoliday(theme,date('2026-04-01')),theme);
+    const runtime=new HolidayRuntime();runtime.configure({holidayMode:'off'});runtime.preview(theme,0);
+    assert.equal(runtime.frame(1000,date('2026-04-01')).theme,theme);
+    assert.equal(runtime.frame(10001,date('2026-04-01')).theme,'none');
+  }
+});
+
+test('new lunar windows follow the calendar across years and do not extend outside the window', () => {
+  for(const [day,theme] of [['2026-03-03','lantern-festival'],['2026-06-19','dragon-boat'],['2026-09-25','mid-autumn'],['2027-02-21','lantern-festival'],['2027-06-09','dragon-boat'],['2027-09-15','mid-autumn']]){
+    const center=date(day);
+    for(const delta of [-1,0,1]){const d=new Date(center);d.setDate(d.getDate()+delta);assert.equal(resolveHoliday('auto',d),theme);}
+    for(const delta of [-2,2]){const d=new Date(center);d.setDate(d.getDate()+delta);assert.equal(resolveHoliday('auto',d),'none');}
+  }
+  for(const day of ['2026-10-29','2026-10-30','2026-10-31'])assert.equal(resolveHoliday('auto',date(day)),'halloween');
+  assert.equal(resolveHoliday('auto',date('2026-11-01')),'none');
+});
+
+test('festival responses are short, repeat only after cooldown, and obey quiet settings', () => {
+  for(const theme of ['lantern-festival','dragon-boat','mid-autumn','halloween']){
+    const runtime=new HolidayRuntime();runtime.configure({holidayMode:theme});runtime.frame(0,date('2026-04-01'));
+    runtime.interact(10000);assert.ok(runtime.frame(10700,date('2026-04-01')).gesture>0);
+    runtime.interact(11000);assert.equal(runtime.frame(13000,date('2026-04-01')).gesture,0);
+    runtime.interact(31000);assert.ok(runtime.frame(31700,date('2026-04-01')).gesture>0);
+    assert.equal(runtime.frame(31800,date('2026-04-01'),{quiet:true}).gesture,0);
+    runtime.configure({holidayMode:theme,holidayEffects:'off'});
+    assert.equal(runtime.frame(31900,date('2026-04-01')).gesture,0);
+  }
+});
+
+
+test('a leap fifth month does not repeat Dragon Boat Festival', () => {
+  assert.equal(resolveHoliday('auto',date('2028-06-27')),'none');
+});

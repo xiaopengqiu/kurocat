@@ -72,7 +72,7 @@ const COMMAND_ROTATE_MS = 30_000;
 const COMPLETION_DEDUP_MS = 6_500;
 const MAX_TURN_AGE_MS = 6 * 60 * 60 * 1000;
 const COMMAND_ELAPSED_START_MS = 15_000;
-const COMMAND_ELAPSED_STEP_MS = 5_000;
+const COMMAND_ELAPSED_STEP_MS = 1_000;
 const TRAILING_CAPTION_PUNCTUATION = /[\s。.…．!！?？，,]+$/u;
 
 type TurnTiming = { id?: string; stage: 'working' | 'done'; at: number };

@@ -1,4 +1,7 @@
-export type HolidayTheme = 'none' | 'christmas' | 'lunar-new-year';
+export const HOLIDAY_THEMES = ['christmas', 'lunar-new-year', 'lantern-festival', 'dragon-boat', 'mid-autumn', 'halloween'] as const;
+export type HolidayTheme = 'none' | typeof HOLIDAY_THEMES[number];
+export const isHolidayTheme = (value: string | undefined): value is typeof HOLIDAY_THEMES[number] =>
+  HOLIDAY_THEMES.some(theme => theme === value);
 export type HolidayMode = 'auto' | 'off' | Exclude<HolidayTheme, 'none'>;
 export type HolidayEffects = 'off' | 'light' | 'full';
 export interface HolidayPreferences {
@@ -12,6 +15,7 @@ export interface HolidayFrame {
   burst: number;
   age: number;
   sway: number;
+  gesture: number;
 }
 
 const newYears = new Map<number, number | null>();
@@ -40,12 +44,33 @@ function lunarNewYear(year: number): number | null {
 
 export function resolveHoliday(mode: string | undefined, date = new Date()): HolidayTheme {
   if (mode === 'off') return 'none';
-  if (mode === 'christmas' || mode === 'lunar-new-year') return mode;
+  if (isHolidayTheme(mode)) return mode;
   if (date.getMonth() === 11 && date.getDate() >= 18 && date.getDate() <= 26) return 'christmas';
-  if (date.getMonth() > 1) return 'none';
-  const start = lunarNewYear(date.getFullYear());
-  const day = dayNumber(date);
-  return start !== null && day >= start - 1 && day <= start + 6 ? 'lunar-new-year' : 'none';
+  if (date.getMonth() === 9 && date.getDate() >= 29) return 'halloween';
+  if (date.getMonth() <= 1) {
+    const start = lunarNewYear(date.getFullYear());
+    const day = dayNumber(date);
+    if (start !== null && day >= start - 1 && day <= start + 6) return 'lunar-new-year';
+  }
+  try {
+    const calendar = new Intl.DateTimeFormat('en-u-ca-chinese', { month: 'numeric', day: 'numeric' });
+    if (calendar.resolvedOptions().calendar === 'chinese') {
+      const parts = calendar.formatToParts(date);
+      // Match the exact month text: e.g. "5bis" is a leap month, not the festival month.
+      const month = parts.find(p => p.type === 'month')?.value;
+      const day = Number(parts.find(p => p.type === 'day')?.value);
+      if (month === '1' && day >= 14 && day <= 16) return 'lantern-festival';
+      if (month === '5' && day >= 4 && day <= 6) return 'dragon-boat';
+      if (month === '8' && day >= 14 && day <= 16) return 'mid-autumn';
+    }
+  } catch { /* Keep manual outfits available on older WebViews, as with Lunar New Year. */ }
+  return 'none';
+}
+
+/** Head-local clearance includes the accessory, so speech pills never sit on the hat. */
+export function holidayHeadClearance(theme: HolidayTheme, headphones: boolean): number {
+  if (headphones) return 0;
+  return theme === 'halloween' ? 96 : theme === 'christmas' ? 100 : theme === 'mid-autumn' ? 74 : 0;
 }
 
 type StorageLike = Pick<Storage, 'getItem' | 'setItem'>;
@@ -57,6 +82,7 @@ export class HolidayRuntime {
   private burstAt = -Infinity;
   private interacted = false;
   private lastInteraction = -Infinity;
+  private gestureAt = -Infinity;
   private seen = new Map<HolidayTheme, number>();
   private calendarDay = NaN;
   private currentTheme: HolidayTheme = 'none';
@@ -64,21 +90,21 @@ export class HolidayRuntime {
   constructor(private storage?: StorageLike) {}
 
   configure(preferences: HolidayPreferences): void {
-    if (preferences.holidayMode !== this.preferences.holidayMode) this.previewUntil = -Infinity;
+    if (preferences.holidayMode !== this.preferences.holidayMode) { this.previewUntil = this.gestureAt = -Infinity; }
     this.preferences = { holidayMode: preferences.holidayMode, holidayEffects: preferences.holidayEffects };
   }
 
   preview(theme: HolidayTheme, now = performance.now()): void {
-    if (theme !== 'christmas' && theme !== 'lunar-new-year') return;
+    if (theme === 'none') return;
     this.previewTheme = theme;
     this.previewUntil = now + 10000;
-    this.revealAt = this.burstAt = now;
+    this.revealAt = this.burstAt = this.gestureAt = now;
   }
 
   interact(now = performance.now()): void {
     if (this.preferences.holidayEffects === 'off' || now - this.lastInteraction < 20000) return;
     if (now >= this.previewUntil && this.currentTheme === 'none') return;
-    this.lastInteraction = this.burstAt = now;
+    this.lastInteraction = this.burstAt = this.gestureAt = now;
   }
 
   frame(now: number, date = new Date(), context: { interacting?: boolean; quiet?: boolean; reducedMotion?: boolean } = {}): HolidayFrame {
@@ -113,7 +139,9 @@ export class HolidayRuntime {
     const duration = effects === 'full' ? 6 : 3.5;
     const burst = theme === 'none' || quiet || age >= duration ? 0 : Math.min(1, age * 3) * Math.min(1, (duration - age) * 1.5);
     const u = Math.min(1, Math.max(0, (now - this.revealAt) / 900));
-    return { theme, effects, reveal: quiet ? 1 : 1 - (1 - u) ** 3, burst, age,
+    const gestureAge = now - this.gestureAt;
+    const gesture = quiet || theme === 'none' || gestureAge < 0 || gestureAge >= 2200 ? 0 : Math.sin(Math.PI * gestureAge / 2200);
+    return { theme, effects, gesture, reveal: quiet ? 1 : 1 - (1 - u) ** 3, burst, age,
       sway: quiet ? 0 : Math.sin(age * 5) * Math.exp(-age * 0.9) * 0.2 };
   }
 }
