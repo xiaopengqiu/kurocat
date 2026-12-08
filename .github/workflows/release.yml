@@ -103,6 +103,12 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Test update manifest and native updater
+        run: |
+          node --test tests/*.test.mjs
+          npm run build
+          cargo test --manifest-path src-tauri/Cargo.toml
+
       - name: Build Tauri Universal macOS .app
         run: npm run tauri -- build --target universal-apple-darwin --bundles app
 
@@ -156,6 +162,21 @@ jobs:
           scripts/macos-codesign.sh verify-artifact "KuroCat-${TAG}-macos-universal.dmg" "$REQUIREMENT"
           scripts/macos-codesign.sh verify-artifact "KuroCat-${TAG}-macos-universal.app.tar.gz" "$REQUIREMENT"
 
+      - name: Generate public update manifest
+        run: |
+          TAG="${{ inputs.release_tag }}"
+          if [[ "$GITHUB_REF" == refs/heads/release/macos-v* ]]; then
+            TAG="${GITHUB_REF_NAME#release/macos-}"
+          elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            TAG="$GITHUB_REF_NAME"
+          fi
+          if [[ -z "$TAG" ]]; then
+            TAG="v$(node -p 'require("./package.json").version')"
+          fi
+          node scripts/generate-update-manifest.mjs "$TAG" update.json \
+            "KuroCat-${TAG}-macos-universal.app.tar.gz" \
+            "KuroCat-${TAG}-macos-universal.dmg"
+
       - name: Upload macOS artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -163,6 +184,7 @@ jobs:
           path: |
             KuroCat-*-macos-universal.dmg
             KuroCat-*-macos-universal.app.tar.gz
+            update.json
 
       - name: Publish macOS assets to GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
@@ -172,6 +194,7 @@ jobs:
           files: |
             KuroCat-*-macos-universal.dmg
             KuroCat-*-macos-universal.app.tar.gz
+            update.json
 
       - name: Publish verified macOS release
         if: github.repository == 'xiaopengqiu/kurocat' && startsWith(github.ref, 'refs/tags/v')
@@ -187,7 +210,7 @@ jobs:
           TAG="${GITHUB_REF_NAME#release/macos-}"
           gh release create "$TAG" \
             "KuroCat-${TAG}-macos-universal.dmg" \
-            "KuroCat-${TAG}-macos-universal.app.tar.gz" \
+            "KuroCat-${TAG}-macos-universal.app.tar.gz" update.json \
             --target "$GITHUB_SHA" --title "KuroCat $TAG" --generate-notes --latest
 
   build-linux:

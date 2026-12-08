@@ -48,7 +48,7 @@
 
 ## 本仓库的 macOS 发布
 
-在 [xiaopengqiu/kurocat Releases](https://github.com/xiaopengqiu/kurocat/releases/latest) 下载本仓库的 macOS DMG。安装后，可通过托盘菜单的「检查更新」升级到本仓库的后续正式版本。
+在 [xiaopengqiu/kurocat Releases](https://github.com/xiaopengqiu/kurocat/releases/latest) 下载本仓库的 macOS DMG。安装后，可通过托盘菜单的「检查更新」升级到本仓库的后续正式版本。 自 v5.1.15 起，客户端优先读取 Release 的公开 `update.json`，无需 GitHub 授权；该文件不可用时再尝试 GitHub API。发布流程会从签名后的安装包自动生成公开下载地址、文件大小和 SHA-256。旧版客户端需先升级一次才能使用新的检查方式。
 
 发布时同步递增 `package.json`、`package-lock.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock` 和 `src-tauri/tauri.conf.json` 的版本，然后给发布提交打上对应的 `vX.Y.Z` 标签并推送标签。GitHub Actions 会构建并发布 macOS DMG 和客户端使用的 `.app.tar.gz`。
 

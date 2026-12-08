@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 use tauri::{AppHandle, Emitter};
 
+const REPO_STATIC_LATEST: &str = "https://github.com/xiaopengqiu/kurocat/releases/latest/download/update.json";
 const REPO_API_LATEST: &str = "https://api.github.com/repos/xiaopengqiu/kurocat/releases/latest";
 const REPO_RELEASES_PAGE: &str = "https://github.com/xiaopengqiu/kurocat/releases/latest";
 
@@ -653,9 +654,9 @@ fn fetch_json_from_url(url: &str, accept: Option<&str>, timeout_ms: i32) -> Resu
 }
 
 #[cfg(windows)]
-fn fetch_latest_release_json() -> Result<String, String> {
+fn fetch_release_json(url: &str) -> Result<String, String> {
     fetch_json_from_url(
-        REPO_API_LATEST,
+        url,
         Some("Accept: application/vnd.github+json\r\n"),
         20_000,
     )
@@ -703,14 +704,25 @@ fn fetch_json_from_url(url: &str, accept: &str, connect_secs: &str, max_secs: &s
 }
 
 #[cfg(not(windows))]
-fn fetch_latest_release_json() -> Result<String, String> {
-    fetch_json_from_url(REPO_API_LATEST, "Accept: application/vnd.github+json", "10", "20")
+fn fetch_release_json(url: &str) -> Result<String, String> {
+    fetch_json_from_url(url, "Accept: application/json", "10", "20")
+}
+
+fn fetch_release_with(mut fetch: impl FnMut(&str) -> Result<String, String>) -> Result<GhRelease, String> {
+    let mut errors = Vec::new();
+    for (source, url) in [("静态更新源", REPO_STATIC_LATEST), ("GitHub API", REPO_API_LATEST)] {
+        match fetch(url).and_then(|json| {
+            serde_json::from_str(&json).map_err(|e| format!("解析版本信息失败: {}", e))
+        }) {
+            Ok(release) => return Ok(release),
+            Err(error) => errors.push(format!("{}: {}", source, error)),
+        }
+    }
+    Err(errors.join("；"))
 }
 
 pub fn check_latest_update() -> Result<UpdateInfo, String> {
-    let raw_json = fetch_latest_release_json()?;
-    let rel: GhRelease = serde_json::from_str(&raw_json)
-        .map_err(|e| format!("解析最新版本信息失败: {}", e))?;
+    let rel = fetch_release_with(fetch_release_json)?;
 
     let latest_clean = rel
         .tag_name
@@ -1029,7 +1041,7 @@ fn install_macos_update(app: &AppHandle, info: &UpdateInfo) -> Result<(), String
     let archive_path = temp_dir.join("KuroCat-update.app.tar.gz");
 
     let expected_sha = info.asset_sha256.as_deref()
-        .ok_or_else(|| "GitHub Release 缺少 macOS 更新包的 SHA-256".to_string())?;
+        .ok_or_else(|| "更新信息缺少 macOS 更新包的 SHA-256".to_string())?;
     let report = |percent| {
         let mut event = update_event(
             "downloading",
@@ -1296,6 +1308,42 @@ mod tests {
     }
 
     #[test]
+    fn static_release_succeeds_without_contacting_the_api() {
+        let release = fetch_release_with(|url| {
+            if url == REPO_STATIC_LATEST {
+                Ok(r#"{"tag_name":"v9.9.9","html_url":"https://github.com/xiaopengqiu/kurocat/releases/tag/v9.9.9","body":"update","assets":[{"name":"KuroCat-v9.9.9-macos-universal.app.tar.gz","browser_download_url":"https://github.com/xiaopengqiu/kurocat/releases/download/v9.9.9/KuroCat-v9.9.9-macos-universal.app.tar.gz","size":123,"digest":"sha256:05c1be2c444f5303770f6d59e216bc0ed7b69321fc44368e4ec231405570f950"}]}"#.to_string())
+            } else {
+                panic!("a valid static manifest must not use the API")
+            }
+        }).unwrap();
+        assert_eq!(release.tag_name, "v9.9.9");
+        let asset = select_asset(&release.assets, "macos-app").unwrap();
+        assert_eq!(asset.id, None);
+        assert_eq!(asset.size, Some(123));
+        assert!(extract_sha256(&asset.digest).is_some());
+    }
+
+    #[test]
+    fn missing_or_invalid_static_release_falls_back_to_api() {
+        for static_result in [Err("HTTP 404".to_string()), Ok("not JSON".to_string())] {
+            let release = fetch_release_with(|url| {
+                if url == REPO_STATIC_LATEST { static_result.clone() }
+                else { Ok(r#"{"tag_name":"v9.9.8","assets":[]}"#.to_string()) }
+            }).unwrap();
+            assert_eq!(release.tag_name, "v9.9.8");
+        }
+    }
+
+    #[test]
+    fn both_update_sources_failing_preserves_both_errors() {
+        let error = fetch_release_with(|url| {
+            Err(if url == REPO_STATIC_LATEST { "static timeout" } else { "API HTTP 403" }.to_string())
+        }).unwrap_err();
+        assert!(error.contains("static timeout"));
+        assert!(error.contains("API HTTP 403"));
+    }
+
+    #[test]
     fn semver_comparison_works() {
         assert!(is_newer_version("4.4.0", "4.3.0"));
         assert!(is_newer_version("v4.10.0", "4.4.0"));
@@ -1404,12 +1452,12 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "requires live internet access to GitHub API"]
+    #[ignore = "requires live internet access to the public update manifest"]
     fn live_check_latest_update_uses_native_http() {
-        let info = check_latest_update().expect("native WinHTTP release check should succeed");
+        let info = check_latest_update().expect("public static release check should succeed");
         assert!(!info.latest_version.is_empty());
         assert!(info.download_url.is_some());
-        assert!(info.download_api_url.is_some());
+        assert!(info.download_api_url.is_none());
         assert!(info.asset_sha256.is_some());
     }
 }
