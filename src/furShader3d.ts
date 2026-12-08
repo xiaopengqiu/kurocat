@@ -1,3 +1,4 @@
+import { WALK_SURFACE_GLSL } from './catWalkRig';
 import * as THREE from 'three';
 import type { CatSkinConfig, CatSpot } from './catSkins';
 
@@ -457,9 +458,14 @@ export class FurShaderSystem {
       uSpotCol: { value: Array.from({ length: MAX_CUSTOM_SPOTS }, () => new THREE.Vector4()) },
       uSpotMeta: { value: Array.from({ length: MAX_CUSTOM_SPOTS }, () => new THREE.Vector4()) },
       // GPU body+head deformation uniforms (eliminates 4,745-vert CPU deformation + computeVertexNormals + PCIe upload every frame!)
+      uSwitchWalk: { value: 0 },
       uBend: { value: new THREE.Vector4(0, 0, 0, 0) }, // (x, z, squash, bellySwell)
       uHeadRot: { value: new THREE.Vector3(-0.04, 0, 0) }, // (pitch, yaw, roll) Euler YXZ
     };
+  }
+
+  public setSwitchWalk(amount: number): void {
+    this.uniforms.uSwitchWalk.value = amount;
   }
 
   public setBodyDeform(
@@ -484,8 +490,10 @@ export class FurShaderSystem {
       attribute float along;
       #ifdef CAT_BODY
         uniform vec4 uBend;
+        uniform float uSwitchWalk;
         uniform vec3 uHeadRot;
       #endif
+      ${WALK_SURFACE_GLSL}
       varying vec3 vRest;
       varying vec3 vNormal;
       varying vec3 vViewDir;
@@ -551,6 +559,11 @@ export class FurShaderSystem {
           float torsoY = pDef.y * (1.0 - uBend.z * sw);
           float headRigidY = pDef.y - HEAD_CY + headSinkY;
           localPos = vec3(pDef.x + uBend.x * w, mix(torsoY, headRigidY, headW), pDef.z + uBend.y * w);
+          if (uSwitchWalk > 0.0) {
+            vec3 standingNormal = normalize(mix(vec3(localNrm.x/.68, -localNrm.z/.45, localNrm.y/1.55), localNrm, smoothstep(1.02,1.40,y0)));
+            localPos = mix(localPos, walkSurface(localPos, y0), uSwitchWalk);
+            localNrm = normalize(mix(localNrm, standingNormal, uSwitchWalk));
+          }
         #endif
 
         vNormal = normalize(normalMatrix * localNrm);

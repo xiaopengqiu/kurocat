@@ -1,3 +1,4 @@
+import { walkSurface, legJoints, catLegRadius, FRONT_PAW_SCALE, HIND_PAW_SCALE } from './catWalkRig';
 import { PetPlay3D } from './petPlay3d';
 import { PetPlay, type PlayAction } from './petPlay';
 import { holidayRuntime, holidayReducedMotion } from './holiday';
@@ -676,6 +677,9 @@ export class KuroCatEngine3D {
     c2: THREE.Vector3;
     hand: THREE.Vector3;
   }> = [];
+  private switchWalk = 0;
+  private readonly hindPaws: THREE.Mesh[] = [];
+  private readonly hindLegs: SimpleLimb3D[] = [];
   private readonly tailLimb: SimpleLimb3D;
   private readonly tailCurve: THREE.CatmullRomCurve3;
   // Sleek graceful KuroCat tail curving smoothly out to the right & gently curling up at tip
@@ -922,10 +926,17 @@ export class KuroCatEngine3D {
     const pawGeo = this.makePlushPawGeo();
     for (const s of [-1, 1] as const) {
       const hp = new THREE.Mesh(pawGeo, this.pawMat);
-      hp.scale.set(0.185, 0.11, 0.165);
+      hp.scale.set(...HIND_PAW_SCALE);
       hp.position.set(s * 0.56, 0.065, 0.34);
       hp.rotation.y = s * 0.24;
       this.catRoot.add(hp);
+      this.hindPaws.push(hp);
+      const leg = createCleanLimb(this.catLimbs, {
+        segments: 12, radial: 10, fill: this.furSystem.createMaterial('ARM', s),
+        capGeoStart: this.capGeoStart, capGeoEnd: this.capGeoEnd,
+      });
+      for (const mesh of [leg.fill.mesh, ...leg.caps]) mesh.visible = false;
+      this.hindLegs.push(leg);
     }
 
     // 3) Optional 3D Collar + Swinging Gold Bell (off by default to stay 100% pure original KuroCat!)
@@ -1702,13 +1713,17 @@ export class KuroCatEngine3D {
     const swell =
       1 +
       this.bend.bellySwell * smoothstep(1.30, 0.65, local.y) * smoothstep(0.0, 0.25, local.y);
-    return out
+    out
       .set(
         local.x * swell + this.bend.x * w,
         local.y * (1 - this.bend.squash * this.sinkWeight(local.y)),
         local.z * swell + this.bend.z * w,
-      )
-      .applyMatrix4(this.catRoot.matrixWorld);
+      );
+    if (this.switchWalk > 0) {
+      const pose = walkSurface(out.x, out.y, out.z, local.y);
+      out.set(mix(out.x,pose[0],this.switchWalk),mix(out.y,pose[1],this.switchWalk),mix(out.z,pose[2],this.switchWalk));
+    }
+    return out.applyMatrix4(this.catRoot.matrixWorld);
   }
 
   /**
@@ -1735,6 +1750,11 @@ export class KuroCatEngine3D {
       HEAD_CY * (1 - this.bend.squash * sHead),
       this.bend.z * wHead,
     );
+    if (this.switchWalk > 0) {
+      const p = this.headMount.position, standing = walkSurface(p.x,p.y,p.z,HEAD_CY);
+      p.lerp(new THREE.Vector3(...standing),this.switchWalk);
+    }
+    this.headMount.scale.setScalar(mix(1,.88,this.switchWalk));
     this.headMount.rotation.set(this.headRot.pitch, this.headRot.yaw, this.headRot.roll, 'YXZ');
 
     if (!this.collarGroup.visible) return;
@@ -1883,22 +1903,57 @@ export class KuroCatEngine3D {
     const lean = this.bend.x;
     const pivot = new THREE.Group();
     const rootPosition = this.catRoot.position.clone();
+    const rootRotation = this.catRoot.rotation.clone();
+    const hindState = this.hindPaws.map(paw => ({position:paw.position.clone(), rotation:paw.rotation.clone(), scale:paw.scale.clone()}));
     const limbsPosition = this.catLimbs.position.clone();
+    const collarGeometry: {mesh: THREE.Mesh; original: THREE.BufferGeometry}[] = [];
     const reachingPaw = frame === 'reach' ? this.arms.find((arm) => arm.s < 0) : undefined;
     const tailPoints = frame === 'angry' || motion ? this.tailCurve.points.map((point) => point.clone()) : null;
     try {
       for (const object of hiddenObjects) object.visible = false;
       if (motion) {
+        // Stand above the planted paws and keep the head upright as the spine leans forward.
+        this.switchWalk = motion.walk;
+        this.furSystem.setSwitchWalk(motion.walk);
+        this.catRoot.rotation.x = 0;
+        this.catRoot.position.y = rootPosition.y;
         this.headRot.pitch = mix(-0.04, head.pitch, motion.liveLook) + motion.headPitch;
         this.headRot.yaw = head.yaw * motion.liveLook + motion.headYaw;
         this.headRot.roll = head.roll * motion.liveLook + motion.headRoll;
         this.bend.x = lean * motion.liveLook + motion.lean;
         this.deformCatBody();
         this.placeHeadAndCollar();
-        this.catRoot.updateWorldMatrix(true, false);
+        this.catRoot.updateWorldMatrix(true, true);
+        // Morph accessories on the same surface as the neck instead of floating a rigid ring ahead of it.
+        if (motion.walk > 0 && this.collarGroup.visible) {
+          const rootInverse=this.catRoot.matrixWorld.clone().invert();
+          const bellCenter=new THREE.Vector3().setFromMatrixPosition(this.bellGroup.matrixWorld).applyMatrix4(rootInverse);
+          const bellStanding=walkSurface(bellCenter.x,bellCenter.y,bellCenter.z);
+          this.collarGroup.traverse(object=>{
+            if (!(object instanceof THREE.Mesh)) return;
+            const original=object.geometry;
+            collarGeometry.push({mesh:object,original});
+            object.geometry=original.clone();
+            const toRoot=rootInverse.clone().multiply(object.matrixWorld), fromRoot=toRoot.clone().invert();
+            const rigidBell=!!this.bellGroup.getObjectById(object.id);
+            const positions=object.geometry.attributes.position, point=new THREE.Vector3();
+            for(let i=0;i<positions.count;i++) {
+              point.fromBufferAttribute(positions,i).applyMatrix4(toRoot);
+              const standing=rigidBell ? [
+                bellStanding[0]+(point.x-bellCenter.x)*.88,
+                bellStanding[1]+(point.y-bellCenter.y)*.88,
+                bellStanding[2]+(point.z-bellCenter.z)*.88,
+              ] : walkSurface(point.x,point.y,point.z);
+              point.lerp(new THREE.Vector3(...standing),motion.walk).applyMatrix4(fromRoot);
+              positions.setXYZ(i,point.x,point.y,point.z);
+            }
+            positions.needsUpdate=true;object.geometry.computeVertexNormals();object.geometry.computeBoundingSphere();
+          });
+        }
         for (const arm of this.arms) {
           this.drawArm(arm, 0, 0, false, motion);
         }
+        this.drawSwitchHindLegs(motion);
       }
       if (frame !== 'rest' || motion) {
         const angry = frame === 'angry';
@@ -1915,14 +1970,25 @@ export class KuroCatEngine3D {
         for (const ear of this.ears) {
           ear.group.rotation.z = -ear.s * (ear.tilt + 0.61 * (motion?.anger ?? (angry ? 1 : 0)));
         }
-        this.angerSprite.visible = angry;
-        if (angry) {
+        this.angerSprite.visible = (motion?.anger ?? (angry ? 1 : 0)) > .15;
+        if (this.angerSprite.visible) {
           this.headMount.updateWorldMatrix(true, false);
           this.angerSprite.position.set(-0.52, 0.44, 0.18).applyMatrix4(this.headMount.matrixWorld);
           this.angerSprite.scale.setScalar(0.30);
         }
       }
       if (tailPoints) {
+        if (motion) this.tailCurve.points.forEach((point, i) => {
+          this.attachLocal(this.tailRestPts[i], point);
+          const u=i/(this.tailCurve.points.length-1);
+          const standing=new THREE.Vector3(this.homePos.x+.10*Math.sin(u*Math.PI),
+            this.homePos.y+.86+.62*Math.sin(u*Math.PI*.65), this.homePos.z-.65-.60*u);
+          point.lerp(standing,motion.walk).lerp(tailPoints[i],motion.liveLook);
+        });
+        if (motion) this.tailCurve.points.forEach((point, i) => {
+          const tip = i / (this.tailCurve.points.length - 1);
+          point.y += motion.walk * (.26 * tip + .12 * Math.sin(tip * Math.PI));
+        });
         bendTail(this.tailCurve.points, { elapsedMs: motion?.tailMs ?? 255,
           durationMs: 1800, strength: motion?.tailStrength ?? 0.95, direction: -1 });
         this.drawTail();
@@ -1931,19 +1997,34 @@ export class KuroCatEngine3D {
       if (motion) {
         // Rotate the actual geometry, including the world-space limbs, around the hips.
         pivot.position.copy(this.homePos);
+        pivot.position.x += motion.walk * .55;
         pivot.rotation.y = motion.turn;
         this.scene.add(pivot);
         pivot.add(this.catRoot, this.catLimbs);
         this.catRoot.position.sub(this.homePos);
         this.catLimbs.position.sub(this.homePos);
+        // The anger mark is world-space; place it after both body turns are applied.
+        if (this.angerSprite.visible) {
+          this.headMount.updateWorldMatrix(true, false);
+          this.angerSprite.position.set(-.52, .44, .18).applyMatrix4(this.headMount.matrixWorld);
+        }
       }
       this.renderer.render(this.scene, this.camera);
       ctx.drawImage(this.canvas, 0, 0, snapshot.width, snapshot.height);
       return snapshot;
     } finally {
+      for (const {mesh,original} of collarGeometry) { mesh.geometry.dispose(); mesh.geometry=original; }
       if (motion) {
         this.scene.add(this.catRoot, this.catLimbs);
         this.catRoot.position.copy(rootPosition);
+        this.catRoot.rotation.copy(rootRotation);
+        this.switchWalk = 0;
+        this.furSystem.setSwitchWalk(0);
+        this.hindPaws.forEach((paw, i) => {
+          this.catRoot.add(paw);
+          paw.position.copy(hindState[i].position); paw.rotation.copy(hindState[i].rotation); paw.scale.copy(hindState[i].scale);
+        });
+        this.hideSwitchHindLegs();
         this.catLimbs.position.copy(limbsPosition);
         this.scene.remove(pivot);
         // Limb endpoints use matrixWorld; do not retain the previous snapshot's turn.
@@ -2814,6 +2895,30 @@ export class KuroCatEngine3D {
     );
   }
 
+  private hideSwitchHindLegs(): void {
+    for (const leg of this.hindLegs) for (const mesh of [leg.fill.mesh, ...leg.caps]) mesh.visible = false;
+  }
+
+  private drawSwitchHindLegs(motion: CatSwitchMotion): void {
+    for (let i = 0; i < 2; i++) {
+      const side = i === 0 ? -1 : 1;
+      const foot = motion.feet[i + 2];
+      const seated=this.attachLocal(new THREE.Vector3(side*.56,.065,.34),new THREE.Vector3());
+      // Unfold the whole leg with the rising pelvis; avoid a full-size thigh appearing at once.
+      const joints = legJoints(true, side, foot.lift, foot.stride)
+        .map(p=>new THREE.Vector3(...p).add(this.homePos).lerp(seated,1-motion.walk));
+      const end=joints[3];
+      const curve=new THREE.CatmullRomCurve3(joints,false,'centripetal');
+      const leg=this.hindLegs[i];
+      for (const mesh of [leg.fill.mesh,...leg.caps]) mesh.visible=motion.walk>.001;
+      leg.update((u,out)=>curve.getPoint(u,out),u=>catLegRadius(true,u) * motion.walk);
+      const paw = this.hindPaws[i];
+      this.catLimbs.add(paw);
+      paw.position.copy(end); paw.rotation.set(0, side * mix(.24, .12, motion.walk), 0);
+      paw.scale.set(...HIND_PAW_SCALE);
+    }
+  }
+
   private drawArm(
     arm: KuroCatEngine3D['arms'][number],
     five: number,
@@ -2822,14 +2927,17 @@ export class KuroCatEngine3D {
     switchMotion?: CatSwitchMotion,
   ): void {
     const pawTrack = arm.s < 0 ? this.paws.L : this.paws.R;
-    this.attachLocal(arm.shoulderLocal, arm.shoulder);
+    this.attachLocal(arm.shoulderLocal,arm.shoulder);
     arm.hand.copy(pawTrack.pos);
+    let walkingCurve: THREE.CatmullRomCurve3 | undefined;
     if (switchMotion) {
-      // Locomotion uses body-local endpoints, never the live mouse/key spring.
-      const step = arm.s < 0 ? switchMotion.leftPaw : switchMotion.rightPaw;
-      this.tmpPawLocal.set(arm.s * 0.30, 0.16 + step * 0.65, 0.54 + step * 0.16);
-      this.attachLocal(this.tmpPawLocal, arm.hand);
-      arm.hand.lerp(pawTrack.pos, switchMotion.deskBlend);
+      const foot=switchMotion.feet[arm.s<0?0:1];
+      const joints=legJoints(false,arm.s,foot.lift,foot.stride).map(p=>new THREE.Vector3(...p).add(this.homePos));
+      arm.shoulder.lerp(joints[0],switchMotion.walk);
+      this.tmpPawLocal.set(arm.s*.30,.16,.54);
+      this.attachLocal(this.tmpPawLocal,arm.hand);
+      arm.hand.lerp(joints[3],switchMotion.walk).lerp(pawTrack.pos,switchMotion.deskBlend);
+      walkingCurve=new THREE.CatmullRomCurve3(joints,false,'centripetal');
     }
     if (!switchMotion && five === 0 && this.holidayHug > .01 && !pawTrack.down && !this.leftMouseDown && !this.rightMouseDown) {
       this.tmpPawLocal.set(arm.s * .18, .68, .80);
@@ -2887,6 +2995,9 @@ export class KuroCatEngine3D {
       mix(0.12, 0.02, tuck),
     );
     arm.c2.copy(arm.shoulder).lerp(arm.hand, 0.72).add(this.tmpArmOff);
+    const walking = switchMotion?.walk ?? 0;
+    arm.c1.z -= walking * .09;
+    arm.c2.z -= walking * .045;
 
     arm.limb.update(
       (u, out) => {
@@ -2898,15 +3009,15 @@ export class KuroCatEngine3D {
           m2 * m * arm.shoulder.y + 3 * m2 * u * arm.c1.y + 3 * m * u2 * arm.c2.y + u2 * u * arm.hand.y,
           m2 * m * arm.shoulder.z + 3 * m2 * u * arm.c1.z + 3 * m * u2 * arm.c2.z + u2 * u * arm.hand.z,
         );
+        if (walkingCurve) out.lerp(walkingCurve.getPoint(u,this.tmpV2),walking);
       },
-      // Cute chubby plush kitten arms (matches approved 2D arm optimization — shorter & fuller!)
-      (u) => mix(0.118, 0.082, smoothstep(0.0, 0.88, u)) * mix(1.0, 0.76, tuck * (1 - u * 0.4)),
+      // The same limb profile is used at the desk and while walking; only the joints move.
+      (u) => catLegRadius(false, u),
     );
 
     // Soft sculpted plush paw resting cleanly right behind top edge of keyboard when calm
-    const pawScale = mix(1.0, 0.94, tuck);
     arm.paw.position.set(arm.hand.x, arm.hand.y - 0.010, arm.hand.z + 0.014);
-    arm.paw.scale.set(0.126 * pawScale, 0.080 * pawScale, 0.118 * pawScale);
+    arm.paw.scale.set(...FRONT_PAW_SCALE);
     arm.paw.rotation.x = five * 0.9;
     arm.paw.rotation.y = Math.atan2(arm.hand.x - arm.c2.x, Math.max(0.1, arm.hand.z - arm.c2.z)) * 0.42;
   }

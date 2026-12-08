@@ -1,4 +1,4 @@
-export const CAT_SWITCH_MS = 1600;
+export const CAT_SWITCH_MS = 3800;
 
 export type CatSwitchFrame = 'rest' | 'angry' | 'reach';
 export type CatSwitchRole = 'outgoing' | 'incoming';
@@ -8,6 +8,8 @@ export function chooseCatSwitchStyle(previous?: CatSwitchStyle, random = Math.ra
   return choices[Math.floor(random() * choices.length)];
 }
 export type CatSwitchMotion = {
+  walk: number;
+  feet: { lift: number; stride: number }[];
   turn: number;
   headYaw: number;
   headPitch: number;
@@ -31,55 +33,59 @@ function ease(from: number, to: number, elapsed: number): number {
 
 function switchTiming(elapsed: number, style: CatSwitchStyle) {
   return {
-    entering: style === 'peek' ? 0.5 * ease(0, 220, elapsed) + 0.5 * ease(380, 700, elapsed) : ease(0, 520, elapsed),
-    leaving: style === 'polite' ? ease(430, 1150, elapsed) : style === 'peek' ? ease(650, 1300, elapsed) : ease(600, 1250, elapsed),
-    settling: ease(style === 'polite' ? 650 : style === 'peek' ? 760 : 700, 1510, elapsed),
+    entering: style === 'peek' ? .35 * ease(0, 450, elapsed) + .65 * ease(550, 1100, elapsed) : ease(0, 1100, elapsed),
+    leaving: ease(1900, 3250, elapsed),
+    settling: ease(1900, 3100, elapsed),
   };
 }
 
 export function catSwitchPose(elapsed: number, style: CatSwitchStyle = 'grumpy') {
   const { entering, leaving, settling } = switchTiming(elapsed, style);
-  const shove = ease(310, 570, elapsed);
-  const pausing = ease(290, 460, elapsed) * (1 - ease(530, 700, elapsed));
-  const step = Math.sin(leaving * Math.PI * 6) ** 2 * Math.sin(leaving * Math.PI);
-  const arrival = elapsed >= 1510 ? 0 : Math.sin(settling * Math.PI);
-
   return {
-    oldX: 0 - (8 * shove + 82 * leaving),
-    oldY: -1.2 * pausing - 1.4 * step,
-    oldTilt: 1.2 * pausing - 0.7 * step,
-    angry: style === 'grumpy' && elapsed >= 340,
-    newX: 72 * (1 - entering) + 16 * entering * (1 - settling),
-    newY: (entering >= 1 ? 0 : -1.6 * Math.sin(entering * Math.PI) ** 2) + 0.7 * arrival,
-    newTilt: -0.6 * Math.sin(entering * Math.PI),
+    oldX: -90 * leaving,
+    oldY: 0,
+    oldTilt: 0,
+    angry: elapsed >= 850,
+    newX: 92 * (1 - entering) + 40 * entering * (1 - settling),
+    newY: 0,
+    newTilt: 0,
   };
 }
 
 export function catSwitchMotion(elapsed: number, role: CatSwitchRole, style: CatSwitchStyle = 'grumpy'): CatSwitchMotion {
-  const { leaving, entering, settling: settle } = switchTiming(elapsed, style);
+  const { leaving, entering, settling } = switchTiming(elapsed, style);
   const outgoing = role === 'outgoing';
-  const travel = outgoing ? leaving : entering;
-  const moving = Math.sin(travel * Math.PI);
-  const phase = travel * Math.PI * 6;
-  const look = ease(170, 420, elapsed) * (1 - ease(850, 1280, elapsed));
-  const envelope = outgoing ? ease(150, 440, elapsed) : 1 - settle;
-  const turn = outgoing ? -1.12 * ease(450, 930, elapsed) : -0.30 * (1 - settle);
-  const arrival = ease(1300, 1510, elapsed);
+  const sit = ease(3100, 3700, elapsed);
+  const walk = outgoing ? ease(1500, 1900, elapsed) : 1 - sit;
+  // Distance drives the gait, so slowing down and pausing never produce running in place.
+  const distance = outgoing ? leaving * 4 : entering * 2.2 + settling * 1.3;
+  const moving = outgoing ? Math.sin(leaving * Math.PI) : Math.max(Math.sin(entering * Math.PI), Math.sin(settling * Math.PI));
+  // A four-beat walk: only one foot swings at once; the other three support the body.
+  const feet = [0, .5, .75, .25].map(offset => {
+    const phase = (distance + offset) % 1;
+    const swing = phase < .25;
+    return {
+      lift: swing ? Math.sin(phase * 4 * Math.PI) ** 2 * .085 * moving : 0,
+      stride: (swing ? -Math.cos(phase * 4 * Math.PI) : 1 - (phase - .25) / .75 * 2) * .22 * moving,
+    };
+  });
+  const look = ease(500, 900, elapsed) * (1 - ease(1750, 2400, elapsed));
+  const turn = outgoing ? -.82 * ease(1500, 1900, elapsed) : -.78 * (1 - sit);
+  const arrival = ease(3500, 3800, elapsed);
   return {
-    turn,
-    // Keep looking at the replacement while turning away, then face the exit.
-    headYaw: outgoing ? (0.48 - turn * 0.75) * look : -0.18 * look,
-    headPitch: style === 'polite' ? 0.14 * look : 0,
-    headRoll: (outgoing ? -0.07 : style === 'peek' ? 0.16 : 0.05) * look + 0.025 * Math.sin(phase) * moving,
-    lean: (outgoing ? 0.09 : -0.08) * moving,
-    leftPaw: Math.max(0, Math.sin(phase)) * 0.30 * moving,
-    rightPaw: Math.max(0, Math.sin(phase + Math.PI)) * 0.30 * moving,
-    tailMs: elapsed * (outgoing ? 1.1 : 0.75),
-    tailStrength: envelope * (outgoing && style === 'grumpy' ? 0.70 : 0.40),
-    anger: outgoing && style === 'grumpy' ? ease(300, 600, elapsed) : 0,
-    gazeX: outgoing ? 0.85 * look : -0.6 * (1 - settle),
-    liveLook: outgoing ? 1 - ease(80, 300, elapsed) : arrival,
-    deskBlend: outgoing ? 1 - ease(0, 280, elapsed) : arrival,
+    walk, feet, turn,
+    headYaw: outgoing ? (.48 - turn * .75) * look : .22 * (1 - sit),
+    headPitch: style === 'polite' ? .10 * look : 0,
+    headRoll: (outgoing ? -.08 : style === 'peek' ? .10 : .03) * look,
+    lean: Math.sin(distance * Math.PI * 2) * .025 * moving,
+    leftPaw: feet[0].lift,
+    rightPaw: feet[1].lift,
+    tailMs: elapsed * (outgoing ? 1.1 : .75),
+    tailStrength: outgoing ? .65 * ease(700, 1100, elapsed) : .35 * (1 - sit),
+    anger: outgoing ? ease(800, 1100, elapsed) * (style === 'grumpy' ? 1 : .85) : 0,
+    gazeX: outgoing ? .85 * look : -.35 * (1 - sit),
+    liveLook: outgoing ? 1 - ease(0, 450, elapsed) : arrival,
+    deskBlend: outgoing ? 1 - ease(0, 500, elapsed) : arrival,
   };
 }
 
@@ -89,7 +95,7 @@ export function captureCatSwitchSequence(
   style: CatSwitchStyle = 'grumpy',
 ): HTMLCanvasElement[] {
   const frames: HTMLCanvasElement[] = [];
-  const duration = role === 'outgoing' ? 1400 : CAT_SWITCH_MS;
+  const duration = role === 'outgoing' ? 3300 : CAT_SWITCH_MS;
   for (let elapsed = 0; elapsed <= duration + CAT_SWITCH_SAMPLE_MS; elapsed += CAT_SWITCH_SAMPLE_MS) {
     const frame = capture(role === 'outgoing' && catSwitchPose(elapsed, style).angry ? 'angry' : 'rest',
       catSwitchMotion(Math.min(elapsed, duration), role, style));

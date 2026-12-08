@@ -1355,8 +1355,9 @@ export class KuroCatEngine {
     // Slight forward drop when leaning deeply to the mouse
     const leanDropY = Math.abs(this.spineLean) * 6 * shearCurve;
     return {
-      x: this.catCenterX + leanX,
-      y: this.catTopY + t * this.catHeight + hunchY + leanDropY,
+      x: this.catCenterX + leanX - (this.switchMotion?.walk ?? 0) * this.catHeight * .30 * shearCurve,
+      y: this.catTopY + t * this.catHeight + hunchY + leanDropY
+        + (this.switchMotion?.walk ?? 0) * this.catHeight * (.25 * shearCurve - .18),
     };
   }
 
@@ -3179,6 +3180,21 @@ export class KuroCatEngine {
     ctx.restore();
   }
 
+  private switchTorsoWidth(t: number): number {
+    const u = Math.max(0, Math.min(1, (t - .40) / .35));
+    return 1 - .20 * (this.switchMotion?.walk ?? 0) * u * u * (3 - 2 * u);
+  }
+
+  private switchHindFeet(base: Vec2): number[][] {
+    return [-1, 1].map((side, i) => {
+      const walk = this.switchMotion?.walk ?? 0;
+      const foot = this.switchMotion?.feet[i + 2];
+      return [base.x + (side < 0 ? -42 : 32) - walk * (foot?.stride ?? 0) * 90,
+        base.y + (side < 0 ? -3 : -1) + walk * (this.catHeight * .18 - (foot?.lift ?? 0) * 110),
+        side < 0 ? 14.5 : 15, 11.5];
+    });
+  }
+
   private drawCatBody(ctx: CanvasRenderingContext2D, breath: number, purrShift: number): void {
     if (this.customSkin) {
       this.drawCustomCatBody(ctx, this.customSkin, breath, purrShift);
@@ -3199,7 +3215,7 @@ export class KuroCatEngine {
     for (const slice of BODY_SLICES) {
       const sp = this.spinePoint(slice.t, breath);
       const widen = slice.t > 0.45 ? bellySwell : 1;
-      const hw = slice.hw * widen;
+      const hw = slice.hw * widen * this.switchTorsoWidth(slice.t);
 
       if (slice.t <= 0.38) {
         const tiltW = slice.t <= 0.30 ? 1.0 : (0.42 - slice.t) / 0.12;
@@ -3244,10 +3260,12 @@ export class KuroCatEngine {
     ctx.fillStyle = isRagdoll ? '#f7f5f0' : catBlack;
     ctx.strokeStyle = inkOutline;
     ctx.lineWidth = 1.9;
-    for (const [fx, fy, rx, ry] of [
-      [basePt.x - 42, basePt.y - 3, 14.5, 11.5],
-      [basePt.x + 32, basePt.y - 1, 15.0, 11.5],
-    ]) {
+    for (const [fx, fy, rx, ry] of this.switchHindFeet(basePt)) {
+      if (this.switchMotion && this.switchMotion.walk > 0) {
+        ctx.save(); ctx.strokeStyle = ctx.fillStyle; ctx.lineWidth = 20; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(fx, basePt.y - 14);
+        ctx.quadraticCurveTo(fx + 8, (basePt.y + fy) / 2, fx, fy); ctx.stroke(); ctx.restore();
+      }
       ctx.beginPath();
       ctx.ellipse(fx, fy, rx, ry, 0, 0, Math.PI * 2);
       ctx.fill();
@@ -4625,8 +4643,9 @@ export class KuroCatEngine {
       const step = paw.side === 'left' ? motion.leftPaw : motion.rightPaw;
       const side = paw.side === 'left' ? -1 : 1;
       const live = this.pawCenter(paw, breath);
-      const x = base.x + side * (24 + step * 8);
-      const y = base.y - 4 - step * 48;
+      const foot = motion.feet[paw.side === 'left' ? 0 : 1];
+      const x = base.x + side * 24 - motion.walk * (this.catHeight * .26 + foot.stride * 90);
+      const y = base.y - 4 - step * 48 + motion.walk * (this.catHeight * .18 - foot.lift * 110);
       this.drawPlumpCatArm(ctx, paw.side, shoulder.x, shoulder.y,
         x + (live.x - x) * motion.deskBlend, y + (live.y - y) * motion.deskBlend, 0, true);
       return;
@@ -4950,7 +4969,7 @@ export class KuroCatEngine {
       } else {
         mult = chubby * (slice.t > 0.45 ? bellySwell : 1);
       }
-      const hw = slice.hw * mult;
+      const hw = slice.hw * mult * this.switchTorsoWidth(slice.t);
 
       if (slice.t <= 0.38) {
         const tiltW = slice.t <= 0.30 ? 1.0 : (0.42 - slice.t) / 0.12;
@@ -4985,10 +5004,12 @@ export class KuroCatEngine {
     ctx.fillStyle = s.pawColor;
     ctx.strokeStyle = s.pawOutlineColor || s.outlineColor || 'transparent';
     ctx.lineWidth = 1.85;
-    for (const [fx, fy, rx, ry] of [
-      [basePt.x - 42, basePt.y - 3, 14.5, 11.5],
-      [basePt.x + 32, basePt.y - 1, 15.0, 11.5],
-    ]) {
+    for (const [fx, fy, rx, ry] of this.switchHindFeet(basePt)) {
+      if (this.switchMotion && this.switchMotion.walk > 0) {
+        ctx.save(); ctx.strokeStyle = ctx.fillStyle; ctx.lineWidth = 20; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(fx, basePt.y - 14);
+        ctx.quadraticCurveTo(fx + 8, (basePt.y + fy) / 2, fx, fy); ctx.stroke(); ctx.restore();
+      }
       ctx.beginPath();
       ctx.ellipse(fx, fy, rx, ry, 0, 0, Math.PI * 2);
       ctx.fill();

@@ -12,17 +12,20 @@ const fixture = (_req, res) => {
   res.end(`<body style="background:#202329;color:white;margin:0"><script type="module">
 import { KuroCatEngine } from '/src/catEngine.ts';
 import { KuroCatEngine3D } from '/src/catEngine3d.ts';
-import { catSwitchMotion } from '/src/catSwitch.ts';
+import {DEFAULT_BUILTIN_CATS} from '/src/catSkins.ts';
+import { catSwitchMotion, catSwitchPose, CAT_SWITCH_SAMPLE_MS, CAT_SWITCH_MS } from '/src/catSwitch.ts';
 window.runSwitchChecks = () => {
   const results = [];
   const assert = (value, reason) => { if (!value) throw Error(reason); };
   for (const [mode, Engine] of [['2D', KuroCatEngine], ['3D', KuroCatEngine3D]]) {
     const source = document.createElement('canvas');
     source.style.cssText = 'width:420px;height:440px';
-    document.body.append(source);
+    const holder=document.createElement('div');holder.style.width='420px';holder.append(source);document.body.append(holder);
     const engine = new Engine(source, {embedded:true});
     engine.stop();
-    if (mode === '3D') engine.update(1/60);
+    const skin={...DEFAULT_BUILTIN_CATS.find(x=>x.id==='ragdoll'),id:'calico',builtin:false,furColor:'#f7f4ec',furSecondaryColor:'#282625',pattern:'calico',calicoPatchColor:'#e99031',tailColor:'#e99031',tailTipColor:'#282625'};
+    if(mode==='3D')engine.setCatSkin(skin);else engine.setCatAppearance('calico',skin);
+    if (mode === '3D') {engine.setCollar('red');engine.update(1/60);}
     const setLive = sign => {
       if (mode === '3D') {
         Object.assign(engine.headRot, {yaw:sign*.3, pitch:sign*.15, roll:sign*.1});
@@ -37,32 +40,96 @@ window.runSwitchChecks = () => {
       }
     };
     const liveState = () => mode === '3D'
-      ? JSON.stringify({head:engine.headRot, pupils:engine.eyes.map(e=>e.mat.uniforms.uPupilCenter.value.toArray()), paws:[engine.paws.L.pos.toArray(),engine.paws.R.pos.toArray()]})
+      ? JSON.stringify({stance:engine.switchWalk,shaderStance:engine.furSystem.uniforms.uSwitchWalk.value,root:engine.catRoot.rotation.toArray(),hind:engine.hindPaws.map(p=>[p.position.toArray(),p.parent===engine.catRoot]),head:engine.headRot, pupils:engine.eyes.map(e=>e.mat.uniforms.uPupilCenter.value.toArray()), paws:[engine.paws.L.pos.toArray(),engine.paws.R.pos.toArray()]})
       : JSON.stringify({head:engine.headTilt, gaze:[engine.eyeLookX,engine.eyeLookY], paws:[engine.leftPaw.pos,engine.rightPaw.pos], motion:engine.switchMotion});
     const pixels = canvas => canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
     for (const style of ['polite','peek','grumpy']) for (const role of ['incoming','outgoing']) {
-      const face=role==='outgoing'&&style==='grumpy'?'angry':'rest';
+      const face=role==='outgoing'?'angry':'rest';
       setLive(-1);
       const before=liveState();
-      const first=engine.captureSwitchFrame(face,catSwitchMotion(450,role,style));
+      const first=engine.captureSwitchFrame(face,catSwitchMotion(1200,role,style));
       assert(liveState()===before, mode+' capture mutated live input state');
       setLive(1);
-      const second=engine.captureSwitchFrame(face,catSwitchMotion(450,role,style));
+      const second=engine.captureSwitchFrame(face,catSwitchMotion(1200,role,style));
       const a=pixels(first), b=pixels(second);
       assert(a.some((v,i)=>i%4===3&&v>0),mode+' empty frame');
       assert(a.every((v,i)=>v===b[i]),mode+' '+role+' still follows live mouse');
       results.push(mode+' '+style+' '+role+': cursor-independent pose, live state restored');
     }
+    // Check the actual rendered limb placement, not just the timeline values.
+    if(mode==='3D') {
+      const render=engine.renderer.render.bind(engine.renderer);
+      let sampled=false;
+      const limbSizes={};
+      engine.renderer.render=(scene,camera)=>{
+        limbSizes[engine.switchWalk>.99?'walk':'sit']=JSON.stringify({
+          arms:engine.arms.map(a=>({radii:a.limb.caps.map(c=>c.scale.x),paw:a.paw.scale.toArray()})),
+          hindPaws:engine.hindPaws.map(p=>p.scale.toArray()),
+        });
+        if(engine.switchWalk>.99) {
+          sampled=true;
+          assert(engine.catRoot.rotation.x===0,'walking still rotates the seated body');
+          assert(engine.arms.every(a=>Math.abs(a.shoulder.z-a.hand.z)<.40),'front paws reach ahead of shoulders');
+          assert(engine.hindLegs.every(l=>l.fill.mesh.visible),'walking hind legs are hidden');
+          const paws=[...engine.arms.map(a=>a.paw),...engine.hindPaws];
+          assert(paws.every(p=>p.position.y>=engine.homePos.y && p.position.y<engine.homePos.y+.3),'feet leave ground plane');
+          assert(engine.arms.every(a=>a.shoulder.distanceTo(a.hand)<1.2),'walking arm stretches');
+        }
+        render(scene,camera);
+      };
+      engine.captureSwitchFrame('rest',catSwitchMotion(500,'incoming'));
+      assert(sampled,'four-foot pose was not rendered');
+      engine.captureSwitchFrame('rest',catSwitchMotion(3800,'incoming'));
+      assert(limbSizes.walk===limbSizes.sit,'sitting and walking use different leg/paw proportions');
+      engine.renderer.render=render;
+    }
+    for (const breed of ['black','ragdoll']) {
+      const builtin=DEFAULT_BUILTIN_CATS.find(s=>s.id===breed);
+      if(mode==='3D')engine.setCatSkin(builtin);else engine.setCatAppearance(breed,builtin);
+      const before=liveState();
+      for (const ms of [0,500,1900,3800]) assert(engine.captureSwitchFrame('rest',catSwitchMotion(ms,'incoming')),mode+' '+breed+' missing pose');
+      assert(liveState()===before,mode+' '+breed+' capture leaked standing deformation');
+    }
+    if(mode==='3D')engine.setCatSkin(skin);else engine.setCatAppearance('calico',skin);
+    // Reset deliberate extreme input before the visual preview.
+    if(mode==='3D') {engine.headRot={yaw:0,pitch:0,roll:0};engine.paws.L.pos.set(-.3,.16,.54);engine.paws.R.pos.set(.3,.16,.54);}
+    else {engine.eyeLookX=0;engine.eyeLookY=0;engine.headTilt=0;engine.leftPaw.pos={x:170,y:300};engine.rightPaw.pos={x:220,y:300};}
     const row=document.createElement('div');row.style.display='flex';
-    for (const [role,ms] of [['incoming',130],['outgoing',450],['incoming',450],['incoming',1500]]) {
+    for (const [role,ms] of [['incoming',500],['outgoing',1300],['outgoing',2500],['incoming',3800]]) {
       const figure=document.createElement('div');figure.textContent=mode+' '+role+' '+ms+'ms';
       const frame=engine.captureSwitchFrame(role==='outgoing'?'angry':'rest',catSwitchMotion(ms,role));
       frame.style.cssText='display:block;width:240px;height:auto';figure.append(frame);row.append(figure);
     }
-    document.body.append(row);source.remove();
+    document.body.append(row);holder.remove();
+    const start=performance.now();
+    const sequence=engine.captureSwitchSequence('incoming');
+    window.captureTimings??=[];window.captureTimings.push({mode,frames:sequence.length,ms:Math.round(performance.now()-start)});
     if (mode==='3D') engine.dispose();
   }
   return results;
+};
+window.makeSwitchPreview=(single=false)=>{
+ const holder=document.createElement('div');holder.style.width='420px';document.body.append(holder);
+ const canvas=document.createElement('canvas');canvas.style.cssText='width:420px;height:440px';holder.append(canvas);
+ const engine=new KuroCatEngine3D(canvas,{embedded:true});engine.stop();engine.update(1/60);
+ engine.setCatSkin(DEFAULT_BUILTIN_CATS.find(x=>x.id==='ragdoll'));engine.setCollar('red');
+ const old=engine.captureSwitchSequence('outgoing');
+ engine.setCatSkin({...DEFAULT_BUILTIN_CATS.find(x=>x.id==='ragdoll'),id:'calico',builtin:false,furColor:'#f7f4ec',eyeColorTop:'#c8e562',eyeColorBottom:'#92b846',pattern:'calico',calicoPatchColor:'#e99031',tailColor:'#e99031',tailTipColor:'#282625'});
+ const next=single ? Array.from({length:115},(_,i)=>{
+ const motion=catSwitchMotion(i*CAT_SWITCH_SAMPLE_MS,'incoming');
+ return engine.captureSwitchFrame('rest',{...motion,turn:-1.35});
+ }) : engine.captureSwitchSequence('incoming');
+ engine.setSwitchDeskOnly(true);
+ const desk=document.createElement('canvas');desk.width=canvas.width;desk.height=canvas.height;desk.getContext('2d').drawImage(canvas,0,0);
+ const output=document.createElement('canvas');output.width=420;output.height=440;const ctx=output.getContext('2d');const frames=[];
+ for(let ms=0;ms<=CAT_SWITCH_MS;ms+=CAT_SWITCH_SAMPLE_MS){
+  const pose=catSwitchPose(ms),i=Math.floor(ms/CAT_SWITCH_SAMPLE_MS);
+  ctx.fillStyle='#202329';ctx.fillRect(0,0,420,440);ctx.drawImage(desk,0,0,420,440);
+  if(!single) ctx.drawImage(old[Math.min(i,old.length-1)],pose.oldX*4.2,0,420,440);
+  ctx.drawImage(next[Math.min(i,next.length-1)],single?0:pose.newX*4.2,0,420,440);
+  frames.push(output.toDataURL('image/png').split(',')[1]);
+ }
+ holder.remove();engine.dispose();return frames;
 };
 </script>`);
 };
@@ -99,14 +166,21 @@ try {
   const results=await evaluate('runSwitchChecks()');
   assert.equal(results.length,12);
   console.log(results.join('\n'));
+  console.log(await evaluate('window.captureTimings'));
   const shot=await call('Page.captureScreenshot',{format:'png'});
   const output=path.join(tmpdir(),'kurocat-switch-poses.png');
   await writeFile(output,Buffer.from(shot.result.data,'base64'));
   console.log('Preview: '+output);
+  if(process.env.SWITCH_PREVIEW) {
+    const frames=await evaluate('makeSwitchPreview()');
+    await writeFile(process.env.SWITCH_PREVIEW,JSON.stringify(frames));
+    console.log('Animation frames: '+process.env.SWITCH_PREVIEW);
+    await writeFile(process.env.SWITCH_PREVIEW+'.single',JSON.stringify(await evaluate('makeSwitchPreview(true)')));
+  }
 } finally {
   ws?.close();
   chrome.kill('SIGTERM');
   await server.close();
   await new Promise(resolve=>chrome.exitCode!==null?resolve():chrome.once('exit',resolve));
-  await rm(profile,{recursive:true,force:true});
+  await rm(profile,{recursive:true,force:true,maxRetries:3,retryDelay:100});
 }
