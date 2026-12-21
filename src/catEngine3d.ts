@@ -1826,15 +1826,11 @@ export class KuroCatEngine3D {
     this.catRoot.position.copy(this.homePos);this.playToy.update(this.playPose, this.homePos);
     this.wakeRendering();
   }
-  public petPlayPointer(x: number, y: number): void {
-    const rect = this.canvas.getBoundingClientRect();
-    this.petPlay.pointer((x - rect.left) / rect.width, (y - rect.top) / rect.height);
-  }
   public getPetPlayState() {
     const pose = this.playPose;
     const point = this.playToy.root.position.clone().project(this.camera);
     const rect = this.canvas.getBoundingClientRect();
-    return { active: pose.active, toy: this.playToy.root.visible && pose.mode !== 'teaser' ? {
+    return { active: pose.active, toy: this.playToy.root.visible && pose.visible && pose.mode !== 'fly' ? {
       x: rect.left + (1 + point.x) * rect.width / 2, y: rect.top + (1 - point.y) * rect.height / 2,
       radius: Math.max(10, Math.min(rect.width, rect.height) * .035 * this.renderScale),
     } : null };
@@ -2584,7 +2580,6 @@ export class KuroCatEngine3D {
     this.lastCursorRelX = relX;
     this.lastCursorRelY = relY;
     if (delta > 0.0015) {
-      this.petPlay.userActivity(performance.now());
       this.cursorNdc.set(clamp(relX * 2 - 1, -1.6, 1.6), clamp(1 - relY * 2, -1.4, 1.4));
       this.cursorActiveAt = this.elapsed;
       this.wakeRendering();
@@ -2953,7 +2948,7 @@ export class KuroCatEngine3D {
         arm.hand.lerp(this.tmpV2, blend);
       }
     }
-    if (!switchMotion && five === 0 && this.playPose.active) {
+    if (!switchMotion && five === 0 && this.playPose.active && this.playPose.mode !== 'tail') {
       if (this.playPose.mode === 'peek') {
         this.tmpPawLocal.set(arm.s * .25, .18, .54);
         this.attachLocal(this.tmpPawLocal, arm.hand);
@@ -3134,13 +3129,13 @@ export class KuroCatEngine3D {
     const cross = clamp(this.sCross.step(this.isCross ? 1 : 0, dt), 0, 1);
 
     // Calm idle fidgets
-    if (this.idleAct && (!this.idleAnimationsEnabled || this.idleStretch > 0 || t > this.idleAct.t0 + this.idleAct.dur)) {
+    if (this.idleAct && (this.playPose.active || !this.idleAnimationsEnabled || this.idleStretch > 0 || t > this.idleAct.t0 + this.idleAct.dur)) {
       this.idleAct = null;
     }
     if (
       !this.taskWorking && !this.taskWaiting && this.idleAnimationsEnabled &&
       this.idleStretch === 0 &&
-      !this.idleAct &&
+      !this.playPose.active && !this.idleAct &&
       t >= this.nextIdleAct &&
       idleSec > 2.6 &&
       !this.asleep &&
@@ -3268,9 +3263,9 @@ export class KuroCatEngine3D {
 
 
     if (this.playPose.active) {
-      targetYaw = this.playPose.mode === 'peek' ? this.playPose.turn : this.playPose.x * .25;
+      targetYaw = this.playPose.turn;
       targetGazeX = this.playPose.mode === 'peek' ? this.playPose.turn : this.playPose.x * .7;
-      targetGazeY = this.playPose.mode === 'peek' ? .1 : -.55;
+      targetGazeY = this.playPose.mode === 'peek' ? .1 : this.playPose.mode === 'fly' ? this.playPose.lift - .85 : -.55;
       targetPitch += this.playPose.crouch * .08;
     }
     this.headRot.pitch = this.sPitch.step(targetPitch - wakeMotion * 0.08, dt);
@@ -3446,6 +3441,12 @@ export class KuroCatEngine3D {
       pt.y += Math.sin(this.tailPhase * 1.25 + i * 0.85) * 0.05 * w * w * tailSway;
       pt.x += sleep.sleepTail * 0.06 * w * w;
       pt.y += sleep.sleepTail * 0.08 * w * w;
+      if (this.playPose.mode === 'tail' && this.playPose.active) {
+        const wave = this.playPose.reach;
+        pt.x += Math.sin(t * 5.4 + w * 2.2) * 0.16 * wave * w;
+        pt.y += (0.14 + Math.sin(t * 5.4 + w * 1.7) * 0.10) * wave * w;
+        pt.z += Math.cos(t * 5.4 + w) * 0.08 * wave * w;
+      }
       this.attachLocal(pt, attached);
       loose.copy(pt).add(this.homePos);
       pt.lerpVectors(attached, loose, smoothstep(0.1, 0.7, w));

@@ -106,11 +106,12 @@
     "holiday_halloween": "Halloween outfit",
     "play_label": "Playtime",
     "play_toy": "Desk ball",
-    "play_teaser": "Teaser · 8s",
+    "play_chase": "Chase ball · 3s",
+    "play_fly": "Chase firefly · 5s",
     "play_peek": "Peekaboo",
     "play_ball_action": "Play with the ball",
     "play_stop": "Stop playing",
-    "play_hint": "Click the ball to play. Occasionally hides when idle; returns when you resume."
+    "play_hint": "Click the ball or send out a firefly. The cat also plays by itself during idle time."
   },
   "breeds": {
     "black": "Black Cat",

@@ -106,11 +106,12 @@
     "holiday_halloween": "万圣节装扮",
     "play_label": "互动小游戏",
     "play_toy": "桌边小球",
-    "play_teaser": "逗猫棒 · 8 秒",
+    "play_chase": "追球 · 3 秒",
+    "play_fly": "追飞虫 · 5 秒",
     "play_peek": "躲猫猫",
     "play_ball_action": "点击小球互动",
     "play_stop": "结束玩耍",
-    "play_hint": "点击小球互动。闲置时偶尔躲猫猫；开始操作后探出头。"
+    "play_hint": "点击小球让猫追球，或让猫追一只飞虫。闲置时还会偶尔自己玩耍。"
   },
   "breeds": {
     "black": "经典小黑猫",

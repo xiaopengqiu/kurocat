@@ -106,11 +106,12 @@
     "holiday_halloween": "萬聖節裝扮",
     "play_label": "互動小遊戲",
     "play_toy": "桌邊小球",
-    "play_teaser": "逗貓棒 · 8 秒",
+    "play_chase": "追球 · 3 秒",
+    "play_fly": "追飛蟲 · 5 秒",
     "play_peek": "躲貓貓",
     "play_ball_action": "點擊小球互動",
     "play_stop": "結束玩耍",
-    "play_hint": "點擊小球互動。閒置時偶爾躲貓貓；開始操作後探出頭。"
+    "play_hint": "點擊小球讓貓追球，或讓貓追一隻飛蟲。閒置時也會偶爾自己玩耍。"
   },
   "breeds": {
     "black": "經典小黑貓",

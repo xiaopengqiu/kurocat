@@ -106,11 +106,12 @@
     "holiday_halloween": "ハロウィンの装い",
     "play_label": "ミニゲーム",
     "play_toy": "デスクのボール",
-    "play_teaser": "猫じゃらし · 8秒",
+    "play_chase": "ボール追い · 3秒",
+    "play_fly": "ホタル追い · 5秒",
     "play_peek": "いないいないばあ",
     "play_ball_action": "ボールで遊ぶ",
     "play_stop": "遊びを終了",
-    "play_hint": "ボールをクリックして遊びます。暇なときは時々隠れ、操作すると戻ります。"
+    "play_hint": "ボールをクリックするか、ホタル追いを選んで遊べます。暇なときは猫が自分で遊びます。"
   },
   "breeds": {
     "black": "黒猫",

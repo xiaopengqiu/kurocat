@@ -4,8 +4,8 @@ import type {PlayPose} from './petPlay';
 export class PetPlay3D {
   readonly root = new THREE.Group();
   private readonly ball = new THREE.Group();
+  private readonly fly = new THREE.Group();
   private readonly floorMask: THREE.Mesh;
-  private readonly dot = new THREE.Mesh(new THREE.SphereGeometry(.035, 12, 8), new THREE.MeshBasicMaterial({color:'#eca5bd'}));
   constructor(scene: THREE.Scene) {
     // Baked vertex shading works with the pet's self-lit scene, including everyday mode.
     const geometry = new THREE.SphereGeometry(.12,20,14), normals = geometry.getAttribute('normal');
@@ -23,12 +23,20 @@ export class PetPlay3D {
     for(const angle of [-.7,0,.7]) {
       const ring = new THREE.Mesh(new THREE.TorusGeometry(.12,.006,6,28),seam);ring.rotation.y=angle;ring.rotation.x=.3;this.ball.add(ring);
     }
-    this.root.add(this.ball,this.dot);this.root.visible=false;scene.add(this.root);
+    const flyBody = new THREE.Mesh(new THREE.SphereGeometry(.07, 12, 8), new THREE.MeshBasicMaterial({color:'#ffdb56'}));
+    const wingMat = new THREE.MeshBasicMaterial({color:'#9be7ff', transparent:true, opacity:.72, side:THREE.DoubleSide});
+    for (const side of [-1, 1]) {
+      const wing = new THREE.Mesh(new THREE.SphereGeometry(.06, 10, 6), wingMat);
+      wing.scale.set(1.4, .65, .5); wing.rotation.z = side * .55; wing.position.set(side * .09, .07, 0); this.fly.add(wing);
+    }
+    this.fly.add(flyBody);
+    this.root.add(this.ball, this.fly);this.root.visible=false;scene.add(this.root);
   }
   update(pose:PlayPose,home:THREE.Vector3):void {
     this.root.visible=pose.visible;this.floorMask.visible=pose.peek>.01;
-    this.ball.visible=pose.mode!=='teaser';this.dot.visible=pose.mode==='teaser';
-    this.root.position.set(home.x+pose.x,.13+pose.lift,home.z+.72);
+    this.ball.visible=pose.mode !== 'fly';
+    this.fly.visible=pose.mode === 'fly';
+    this.root.position.set(home.x+pose.x,.13+pose.lift,home.z + (pose.mode === 'fly' ? .9 : .72));
     this.ball.rotation.z=-pose.x*3;
   }
 }

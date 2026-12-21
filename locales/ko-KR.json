@@ -106,11 +106,12 @@
     "holiday_halloween": "할로윈 의상",
     "play_label": "미니 게임",
     "play_toy": "책상 위 공",
-    "play_teaser": "낚싯대 · 8초",
+    "play_chase": "공 쫓기 · 3초",
+    "play_fly": "반딧불 쫓기 · 5초",
     "play_peek": "숨바꼭질",
     "play_ball_action": "공으로 놀기",
     "play_stop": "놀이 끝내기",
-    "play_hint": "공을 클릭해 놀아주세요. 한가할 때 가끔 숨고, 작업을 시작하면 돌아옵니다."
+    "play_hint": "공을 클릭하거나 반딧불 쫓기를 선택하세요. 한가할 때는 혼자 놀기도 합니다."
   },
   "breeds": {
     "black": "검은 고양이",

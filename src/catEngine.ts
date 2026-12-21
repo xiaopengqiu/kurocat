@@ -1014,16 +1014,12 @@ export class KuroCatEngine {
     this.petPlay.stop();this.playPose = this.petPlay.pose(performance.now());
     this.wakeRendering();
   }
-  public petPlayPointer(x: number, y: number): void {
-    const rect = this.canvas.getBoundingClientRect();
-    this.petPlay.pointer((x - rect.left) / rect.width, (y - rect.top) / rect.height);
-  }
   public getPetPlayState() {
     const pose = this.playPose;
     const rect = this.canvas.getBoundingClientRect(), transform = this.getViewportTransform();
     const base = this.spinePoint(1, 0);
     const x = base.x + pose.x * 100, y = base.y + 4 - pose.lift * 155;
-    return { active: pose.active, toy: pose.visible && pose.mode !== 'teaser' && !this.privacyMode && this.catBreed !== 'dafeiyu' ? {
+    return { active: pose.active, toy: pose.visible && pose.mode !== 'fly' && !this.privacyMode && this.catBreed !== 'dafeiyu' ? {
       x: rect.left + (transform.offsetX + x * transform.uniformScale) * rect.width / this.canvas.width,
       y: rect.top + (transform.offsetY + y * transform.uniformScale) * rect.height / this.canvas.height,
       radius: Math.max(10, 12 * transform.uniformScale * rect.width / this.canvas.width),
@@ -1792,7 +1788,6 @@ export class KuroCatEngine {
     ) {
       this.wakeRendering(now);
       if (cursorDelta > 0.0015) {
-        this.petPlay.userActivity(now);
         this.lastCursorEyeAt = now;
       }
     }
@@ -2139,14 +2134,14 @@ export class KuroCatEngine {
     this.crossAmount = Math.max(0, Math.min(1, this.crossSpring.step(crossTarget, dt)));
 
     // Idle fidgets when calmly awake and idle > 2.6s (tilt, single-ear flick, affectionate slowBlink, look around, tail flick)
-    if (this.idleAct && (!this.idleAnimationsEnabled || this.idleStretch > 0 || now > this.idleAct.t0 + this.idleAct.dur)) {
+    if (this.idleAct && (this.playPose.active || !this.idleAnimationsEnabled || this.idleStretch > 0 || now > this.idleAct.t0 + this.idleAct.dur)) {
       this.idleAct = null;
     }
     if (
       isCatMode &&
       !this.taskWorking && !this.taskWaiting && this.idleAnimationsEnabled &&
       this.idleStretch === 0 &&
-      !this.idleAct &&
+      !this.playPose.active && !this.idleAct &&
       now >= this.nextIdleActAt &&
       idleMs > 2600 &&
       !this.asleep &&
@@ -2452,14 +2447,14 @@ export class KuroCatEngine {
     targetGazeY += (0.65 - targetGazeY) * this.taskPose.lookDown;
     if (this.playPose.active) {
       targetGazeX = this.playPose.mode === 'peek' ? this.playPose.turn : this.playPose.x * .6;
-      targetGazeY = this.playPose.mode === 'peek' ? .1 : .55;
+      targetGazeY = this.playPose.mode === 'peek' ? .1 : this.playPose.mode === 'fly' ? .85 - this.playPose.lift : .55;
     }
     this.eyeLookX = Math.max(-1.05, Math.min(1.05, this.eyeXSpring.step(targetGazeX, dt)));
     this.eyeLookY = Math.max(-1.05, Math.min(1.05, this.eyeYSpring.step(targetGazeY, dt)));
 
     const huffFace = this.crossAmount * this.crossHuffDir * 7.5;
     const lookFace = act && act.kind === 'look' ? act.side * 5.5 * actEnv : 0;
-    const targetFaceTurn =
+    const targetFaceTurn = this.playPose.mode === 'fly' || this.playPose.mode === 'tail' ? this.playPose.turn * 22 :
       gx * (5.2 + curiousClamped * 3.8) * (1 - this.crossAmount * 0.75) +
       huffFace +
       lookFace +
@@ -2916,6 +2911,16 @@ export class KuroCatEngine {
 
     restEndX += this.sleepTail * 6;
     restEndY += this.sleepTail * 8;
+
+    if (this.playPose.mode === 'tail' && this.playPose.active) {
+      const wave = this.playPose.reach;
+      restCp1X += Math.sin(this.elapsed * 5.4) * 18 * wave;
+      restCp1Y -= 20 * wave;
+      restCp2X += Math.sin(this.elapsed * 5.4 + 0.8) * 30 * wave;
+      restCp2Y -= 34 * wave;
+      restEndX += Math.sin(this.elapsed * 5.4 + 1.6) * 48 * wave;
+      restEndY -= 42 * wave;
+    }
 
     if (swing) {
       const root = { x: startX, y: startY };
@@ -4650,7 +4655,7 @@ export class KuroCatEngine {
         x + (live.x - x) * motion.deskBlend, y + (live.y - y) * motion.deskBlend, 0, true);
       return;
     }
-    if (this.playPose.active && this.playPose.mode !== 'peek' && !this.heldKeys.size &&
+    if (this.playPose.active && this.playPose.mode !== 'peek' && this.playPose.mode !== 'tail' && !this.heldKeys.size &&
       (this.playPose.hug > 0 || (this.playPose.x < 0 ? paw.side === 'left' : paw.side === 'right'))) {
       const shoulder = this.getLiveShoulder(paw, breath), base = this.spinePoint(1, breath), live = this.pawCenter(paw, breath);
       const side = paw.side === 'left' ? -1 : 1;

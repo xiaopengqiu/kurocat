@@ -1485,7 +1485,6 @@ async function bootstrap(): Promise<void> {
     const c = ev.payload;
     if (typeof c.windowRelX === 'number' && typeof c.windowRelY === 'number') {
       agentDetails?.pointer(c.windowRelX * window.innerWidth, c.windowRelY * window.innerHeight);
-      (active3d && engine3d ? engine3d : engine).petPlayPointer(c.windowRelX * window.innerWidth, c.windowRelY * window.innerHeight);
     }
     altOverride = Boolean(c.altOverride);
     if (active3d && engine3d) engine3d.onWindowCursor(c.relX, c.relY, c.overCat);
