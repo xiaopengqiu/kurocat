@@ -1,0 +1,89 @@
+src/petPlay.ts
+  s_2fd86b645b279a::t_cfa1d1165c7359 1
+  s_2fd86b645b279a::t_0a177a87debc6d 3,17,30,40-41,43,58,68-69,87,91,93-94
+  s_2fd86b645b279a::t_a92300b927f122 16,29,34,42,47,56,59-67,70-72,88-90,92
+  s_2fd86b645b279a::t_9744ecc93d9c2f 22-23,96-101
+  s_2fd86b645b279a::t_5488355b66e9da 77-78,80
+scripts/check-pet-play.mjs
+  s_2fd86b645b279a::t_9095cd86f1aa82 46
+  s_2fd86b645b279a::t_52fe40d2041dba 33-45,47,51,54,58,92,98
+locales/en-US.json
+  s_2fd86b645b279a::t_063d5e12c63e9e 109
+  s_2fd86b645b279a::t_4b08da676729a2 110,114
+src/petPlay3d.ts
+  s_2fd86b645b279a::t_a92300b927f122 26,30,37,39
+  s_2fd86b645b279a::t_0a177a87debc6d 7,27-29,31-33,38
+package.json
+  s_2fd86b645b279a::t_52fe40d2041dba 3
+locales/zh-TW.json
+  s_2fd86b645b279a::t_063d5e12c63e9e 109
+  s_2fd86b645b279a::t_4b08da676729a2 110,114
+src/catEngine3d.ts
+  s_2fd86b645b279a::t_e81dea4b4fb3d1 2951,3444-3449
+  s_2fd86b645b279a::t_a92300b927f122 1833,3132,3138,3266,3268
+menu.html
+  s_2fd86b645b279a::t_52fe40d2041dba 100
+  s_2fd86b645b279a::t_9744ecc93d9c2f 96
+  s_2fd86b645b279a::t_e81dea4b4fb3d1 97
+src-tauri/tauri.conf.json
+  s_2fd86b645b279a::t_52fe40d2041dba 4
+src/catEngine.ts
+  s_2fd86b645b279a::t_e81dea4b4fb3d1 2915-2924,4658
+  s_2fd86b645b279a::t_a92300b927f122 1022,2137,2144,2450,2457
+src-tauri/Cargo.toml
+  s_2fd86b645b279a::t_52fe40d2041dba 3
+index.html
+  s_2fd86b645b279a::t_52fe40d2041dba 122
+  s_2fd86b645b279a::t_e81dea4b4fb3d1 119
+  s_2fd86b645b279a::t_9744ecc93d9c2f 118
+locales/zh-CN.json
+  s_2fd86b645b279a::t_063d5e12c63e9e 109
+  s_2fd86b645b279a::t_4b08da676729a2 110,114
+locales/ja-JP.json
+  s_2fd86b645b279a::t_063d5e12c63e9e 109
+  s_2fd86b645b279a::t_4b08da676729a2 110
+  s_2fd86b645b279a::t_52fe40d2041dba 114
+locales/ko-KR.json
+  s_2fd86b645b279a::t_52fe40d2041dba 114
+  s_2fd86b645b279a::t_4b08da676729a2 110
+  s_2fd86b645b279a::t_063d5e12c63e9e 109
+tests/pet-play.test.mjs
+  s_2fd86b645b279a::t_9095cd86f1aa82 18,21-22
+  s_2fd86b645b279a::t_d2541dfa46162a 12-17,19-20,23-53
+package-lock.json
+  s_2fd86b645b279a::t_8c0875d1ce5ec3 3,9
+src-tauri/Cargo.lock
+  s_2fd86b645b279a::t_98a00b64f629b2 1793
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "dadc389de65a35aa6af4fcd38cf35945a9c431a4",
+  "prompts": {},
+  "sessions": {
+    "s_2fd86b645b279a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28291-f83a-79c2-81e3-7c0b88249d97",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "裕琦 <qiuxiaopeng.qxp@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_063d5e12c63e9e": 1,
+    "t_0a177a87debc6d": 4,
+    "t_4460421a65df32": 4,
+    "t_4b08da676729a2": 4,
+    "t_52fe40d2041dba": 5,
+    "t_825c97625149bf": 4,
+    "t_9095cd86f1aa82": 1,
+    "t_9744ecc93d9c2f": 1,
+    "t_a92300b927f122": 5,
+    "t_cfa1d1165c7359": 4,
+    "t_e1bc87102685a4": 13,
+    "t_e81dea4b4fb3d1": 4,
+    "t_ee7227dea15d97": 1,
+    "t_f295fe118ff4a5": 4
+  }
+}
