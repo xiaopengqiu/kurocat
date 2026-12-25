@@ -1,0 +1,251 @@
+src/handoverLite/castGuest.js
+  s_2fd86b645b279a::t_98af5bd34846f8 1-162
+src/catLife.ts
+  s_2fd86b645b279a::t_146b37c37e6ce6 1-238
+src/teaserWandController.ts
+  s_2fd86b645b279a::t_4bbcc6068ac0b4 24
+  s_2fd86b645b279a::t_d8aaeebe4da2b2 1-16,46-339,378,390,396
+  s_2fd86b645b279a::t_f55dc2fc228de5 17-23,25-45,340-377,379-389,391-395,397-411
+src/lifeMenu.ts
+  s_2fd86b645b279a::t_3ae3c81d93ec72 1-48
+src/visit/friendDesk.ts
+  s_2fd86b645b279a::t_c01d17a0ee1a38 1-4,6-14,16-22,26-31,33-79,92-119,121-131
+  s_2fd86b645b279a::t_803cf3f7e35846 5,15,23-25,32,80-91,120
+src/deskLife.ts
+  s_2fd86b645b279a::t_3ae3c81d93ec72 2-74,76-180,182-230,234-298,300-326
+  s_2fd86b645b279a::t_b81a00af425924 1,75,181,231-233,299
+src-tauri/Cargo.toml
+  s_2fd86b645b279a::t_9120c72de0d045 3
+src-tauri/tauri.conf.json
+  s_2fd86b645b279a::t_9120c72de0d045 4
+package.json
+  s_2fd86b645b279a::t_9120c72de0d045 3
+src/catEngine.ts
+  s_2fd86b645b279a::t_4bbcc6068ac0b4 1,498,506,1030,1081-1082,1084-1089,1091,1111,1162,1946,2158,2160-2163,2233,2240,2347-2359,2365,2371,2376,2560,2566,2856-2862,2874-2880,2882,2890,3147,3745,4813-4847,4849-4856,5689
+  s_2fd86b645b279a::t_106cc324fb7810 2-56,487,494-497,499-505,507,1029,1031-1037,1083,1090,1369,1442-1443,1445-1446,1733,2773-2775,2778,2813-2849,3148,3151-3156
+docs/desktop-interactions.md
+  s_2fd86b645b279a::t_d7be1f60ea5ab5 1-28
+src/handoverLite/castResident.js
+  s_2fd86b645b279a::t_98af5bd34846f8 1-628
+src/handoverLite/actors.d.ts
+  s_2fd86b645b279a::t_98af5bd34846f8 1-12
+locales/en-US.json
+  s_2fd86b645b279a::t_0488066b92c3c0 196-397
+locales/ja-JP.json
+  s_2fd86b645b279a::t_7e93a67baf72a4 196-397
+locales/ko-KR.json
+  s_2fd86b645b279a::t_58ce4603aa9992 196-397
+locales/zh-CN.json
+  s_2fd86b645b279a::t_6c94f680a3b3b4 196-397
+locales/zh-TW.json
+  s_2fd86b645b279a::t_2c036e68bb008c 196-397
+package-lock.json
+  s_2fd86b645b279a::t_c3033ba64c787d 3,9
+scripts/check-cat-switch-poses.mjs
+  s_2fd86b645b279a::t_8d90c1ca0e6d5d 16-18,104,108-138,198
+scripts/check-desk-life.mjs
+  s_2fd86b645b279a::t_b269dad4088d67 1-340
+scripts/check-pet-play.mjs
+  s_2fd86b645b279a::t_db970d28915c57 55
+src-tauri/Cargo.lock
+  s_2fd86b645b279a::t_80120d23500a39 1793
+src/aquariumEngine.ts
+  s_2fd86b645b279a::t_b8e7707aa9cc1a 1-4350
+src/aquariumTypes.ts
+  s_2fd86b645b279a::t_516d40f5b32449 1-723
+src/catCafe3d.ts
+  s_2fd86b645b279a::t_dec1e4b20f0d58 1-3006
+src/catCafeDesktop.ts
+  s_2fd86b645b279a::t_cf36e3b56c7e98 1-392
+src/catCafeLatteArt.ts
+  s_2fd86b645b279a::t_342c820f754617 1-1813
+src/catCafeTypes.ts
+  s_2fd86b645b279a::t_648cf093cddbf5 1-306
+src/catEngine3d.ts
+  s_2fd86b645b279a::t_574500cbbb9e05 1-3,607,613-622,695,701-708,893,902-904,1077-1083,1085,1126-1130,1849-1866,1916-1924,2185,2195,2481,2624,2658-2659,2952-2955,2959,3044-3051,3135,3137-3159,3230,3236,3299-3303,3374-3381,3389-3397,3401-3405,3407,3409,3414,3455,3476,3485,3492,3556-3559,3581-3593,3667-3677
+src/catHandover.ts
+  s_2fd86b645b279a::t_b245a798f08f2d 1-78
+src/catNameTag.ts
+  s_2fd86b645b279a::t_83adeae0025f38 1-601
+src/catSkins.ts
+  s_2fd86b645b279a::t_cd95ed441d7c12 307-310
+src/catSwitch.ts
+  s_2fd86b645b279a::t_f31d5c678da004 123-146,156,159,179
+src/christmasScarf3d.ts
+  s_2fd86b645b279a::t_e28f471dfdee3c 1-1791
+src/coopFishArtHelpers.ts
+  s_2fd86b645b279a::t_6f03e7b83428fa 1-492
+src/coopFishMeta.ts
+  s_2fd86b645b279a::t_a684c53a9182a7 1-290
+src/coopFishModelsA.ts
+  s_2fd86b645b279a::t_7ca4cb4cdbd616 1-1573
+src/coopFishModelsB.ts
+  s_2fd86b645b279a::t_f842b008ce0bb6 1-1825
+src/coopFishProcedural.ts
+  s_2fd86b645b279a::t_2aeb331085c118 1-1270
+src/coopFishSpriteStudio.ts
+  s_2fd86b645b279a::t_f5f4e04213531c 1-544
+src/coopFishingLoot.ts
+  s_2fd86b645b279a::t_d81829cb35b1f9 1-325
+src/customCharacterTypes.ts
+  s_2fd86b645b279a::t_321c42455ae4b3 1-199
+src/deskLife.css
+  s_2fd86b645b279a::t_29c617c797a203 1-60
+src/deskScenes.ts
+  s_2fd86b645b279a::t_773170d9e76bd6 1-139
+src/fishing2dCrown.ts
+  s_2fd86b645b279a::t_d3f8520b32cc4d 1-519
+src/fishingCatches3d.ts
+  s_2fd86b645b279a::t_4e1331268d6a51 1-2273
+src/fishingDesktop.ts
+  s_2fd86b645b279a::t_db638556126786 1-6712
+src/fishingDesktop2d.ts
+  s_2fd86b645b279a::t_846c97d0ac9b38 1-4694
+src/fishingTypes.ts
+  s_2fd86b645b279a::t_f838b48394cedc 1-756
+src/furShader3d.ts
+  s_2fd86b645b279a::t_a78251f3cd922d 462,472-475,499,538-562
+src/handoverLite/README.md
+  s_2fd86b645b279a::t_71aee8d725d578 1-7
+src/handoverLite/accessories.ts
+  s_2fd86b645b279a::t_fa5a4c20637a30 1-89
+src/handoverLite/actors.js
+  s_2fd86b645b279a::t_a45620a1e1d8f3 1-698
+src/handoverLite/art/accessories/layout.json
+  s_2fd86b645b279a::t_9ef46961b85d49 1
+src/handoverLite/art/cast-guest/calico/coat.json
+  s_2fd86b645b279a::t_d51d6587c854c3 1
+src/handoverLite/art/cast-guest/calico/face.json
+  s_2fd86b645b279a::t_da37a1472ab2ba 1
+src/handoverLite/art/cast-guest/head-layout.json
+  s_2fd86b645b279a::t_5d51cf434e40ec 1
+src/handoverLite/art/cast-guest/orange-tabby/coat.json
+  s_2fd86b645b279a::t_bf9ce52be666e9 1
+src/handoverLite/art/cast-guest/orange-tabby/face.json
+  s_2fd86b645b279a::t_dd5d6fb1e899df 1
+src/handoverLite/art/cast-guest/ragdoll/coat.json
+  s_2fd86b645b279a::t_9db456dbad9d7e 1
+src/handoverLite/art/cast-guest/ragdoll/face.json
+  s_2fd86b645b279a::t_a26db8137bf421 1
+src/handoverLite/art/cast-guest/seat-warp.json
+  s_2fd86b645b279a::t_e67e46df561947 1
+src/handoverLite/art/cast-guest/siamese/coat.json
+  s_2fd86b645b279a::t_852f2908383a57 1
+src/handoverLite/art/cast-guest/siamese/face.json
+  s_2fd86b645b279a::t_f5b779a90972c2 1
+src/handoverLite/art/cast-guest/tuxedo/coat.json
+  s_2fd86b645b279a::t_241e0d9698c242 1
+src/handoverLite/art/cast-guest/tuxedo/face.json
+  s_2fd86b645b279a::t_7fe606dbf78432 1
+src/handoverLite/art/cast-resident/poses.json
+  s_2fd86b645b279a::t_4000bb2b064738 1
+src/handoverLite/art/cast-resident/ruff.json
+  s_2fd86b645b279a::t_7cbfa769ef4096 1
+src/handoverLite/art/guest-part/motion.json
+  s_2fd86b645b279a::t_9d58508f012da0 1
+src/handoverLite/art/resident-part/motion.json
+  s_2fd86b645b279a::t_a7cc672a305803 1
+src/handoverLite/art/seats/layout.json
+  s_2fd86b645b279a::t_163712a2ee8657 1
+src/handoverLite/canvasPool.d.ts
+  s_2fd86b645b279a::t_406544927e955c 1-53
+src/handoverLite/canvasPool.js
+  s_2fd86b645b279a::t_e44f0dbbcbd995 1-121
+src/handoverLite/cast.ts
+  s_2fd86b645b279a::t_b67e7ce72d15a4 1-10
+src/handoverLite/castGuest.d.ts
+  s_2fd86b645b279a::t_5778a84c367df1 1-24
+src/handoverLite/castHead.js
+  s_2fd86b645b279a::t_240a3283e2e7c6 1-42
+src/handoverLite/castResident.d.ts
+  s_2fd86b645b279a::t_d84a2f132c6430 1-23
+src/handoverLite/coatMotion.js
+  s_2fd86b645b279a::t_d285bba9450bc3 1-231
+src/handoverLite/guestCoatTurn.js
+  s_2fd86b645b279a::t_361196e0abb70b 1-605
+src/handoverLite/imageLoader.ts
+  s_2fd86b645b279a::t_eadd2c22ceacee 1-152
+src/handoverLite/residentStep.js
+  s_2fd86b645b279a::t_367c9a319bfaf0 1-57
+src/handoverLite/scene.ts
+  s_2fd86b645b279a::t_97b7fe757037ca 1-657
+src/handoverLite/seated.ts
+  s_2fd86b645b279a::t_cc6c10c928f4ea 1-49
+src/handoverLite/yieldSlice.d.ts
+  s_2fd86b645b279a::t_aa0bdd7d8efc5b 1
+src/handoverLite/yieldSlice.js
+  s_2fd86b645b279a::t_cc1c01faef3d73 1-31
+src/holiday.ts
+  s_2fd86b645b279a::t_c72eeaef7aa619 12-13
+src/holiday2d.ts
+  s_2fd86b645b279a::t_0b940baafd2ed4 4,7,12-20,27
+src/holiday3d.ts
+  s_2fd86b645b279a::t_e5e9c03f1fbb9e 209-210
+src/i18n.ts
+  s_2fd86b645b279a::t_6dd74726b2cab7 92-97,99,108
+src/knitting3d.ts
+  s_2fd86b645b279a::t_d5f0826e9f2401 1-907
+src/knittingState.ts
+  s_2fd86b645b279a::t_f5c508d4476470 1-309
+src/main.ts
+  s_2fd86b645b279a::t_3bdc2ad1f4d688 1-3,11-12,224-231,259,717,1106-1109,1250,1261-1263,1267,1274-1282,1294,1297-1299,1385,1401-1402,1435-1436,1462,1486,1523-1526,1557,1574-1575
+src/menuMain.ts
+  s_2fd86b645b279a::t_6c8b65263d38a1 1,498
+src/playControls.ts
+  s_2fd86b645b279a::t_dc4ffa725861f9 10-11,20,22,32,35
+src/pounceTrajectories.ts
+  s_2fd86b645b279a::t_b830ef6f018acf 1-168
+src/roundRectCompat.ts
+  s_2fd86b645b279a::t_8d3d8fd10f14dc 1-57
+src/sceneStyles.css
+  s_2fd86b645b279a::t_f3e352cd2355dc 1-1195
+src/style.css
+  s_2fd86b645b279a::t_ff8342af27a264 992-995
+src/teaserWandBT.ts
+  s_2fd86b645b279a::t_5c12a38e631b2b 1-1007
+src/teaserWandPose.ts
+  s_2fd86b645b279a::t_5dbad2f86d0ad5 1-590
+src/teaserWandTypes.ts
+  s_2fd86b645b279a::t_f877ab3f7d1d6f 1-123
+src/teaserWandVfx.ts
+  s_2fd86b645b279a::t_cf54abd4041923 1-511
+src/treatTypes.ts
+  s_2fd86b645b279a::t_791ee8b07b7e96 1-125
+src/visit/visitClient.ts
+  s_2fd86b645b279a::t_2ea18fac6950f8 1-998
+src/visit/visitTypes.ts
+  s_2fd86b645b279a::t_7e7c73a8f517dc 1-807
+src/wardrobeTypes.ts
+  s_2fd86b645b279a::t_a4d36caf5d25e7 1-406
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "00be99eda33946b281977ffd54c23939fff1468a",
+  "prompts": {},
+  "sessions": {
+    "s_2fd86b645b279a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28291-f83a-79c2-81e3-7c0b88249d97",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "裕琦 <qiuxiaopeng.qxp@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_023f39dccaf77c": 6,
+    "t_0ee89c0ace5d0a": 6,
+    "t_146b37c37e6ce6": 13,
+    "t_34c92a056d456a": 6,
+    "t_3ae3c81d93ec72": 13,
+    "t_4bbcc6068ac0b4": 13,
+    "t_5db967de06235b": 6,
+    "t_9120c72de0d045": 14,
+    "t_98af5bd34846f8": 14,
+    "t_c01d17a0ee1a38": 13,
+    "t_d7be1f60ea5ab5": 13,
+    "t_d8aaeebe4da2b2": 13,
+    "t_e1140ae017b7b8": 6
+  }
+}
