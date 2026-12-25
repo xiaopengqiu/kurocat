@@ -1,3 +1,4 @@
+import { bindLifeMenu } from './lifeMenu';
 import { bindHolidayControls, syncHolidayControls } from './holidayPreferences';
 import { type HolidayPreferences } from './holiday';
 import './style.css';
@@ -494,6 +495,7 @@ async function bootstrap(): Promise<void> {
   document.querySelectorAll<HTMLButtonElement>('[data-play-action]').forEach(button => button.addEventListener('click', () => {
     void emitTo('main', 'pet-play', button.dataset.playAction); closeMenu();
   }));
+  bindLifeMenu(action => { void emitTo('main', 'cat-life', action); closeMenu(); });
   bindIdleControls(() => settings, applySettingsPatch);
   bindHolidayControls(applySettingsPatch, theme => { void emitTo('main', 'holiday-preview', theme); });
   window.setInterval(() => syncHolidayControls(settings), 60000);

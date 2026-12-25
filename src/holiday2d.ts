@@ -1,28 +1,30 @@
 import type { HolidayFrame } from './holiday';
 
 export function drawHolidayOutfit(ctx: CanvasRenderingContext2D, f: HolidayFrame, headphones: boolean, headWidth = 1): void {
-  if (f.theme === 'none') return;
+  if (f.theme === 'none' && !f.hat && !f.scarf) return;
   ctx.save();
   ctx.scale(headWidth, 1);
-  if (f.theme !== 'christmas' && f.theme !== 'lunar-new-year') {
+  if (f.theme !== 'none' && f.theme !== 'christmas' && f.theme !== 'lunar-new-year') {
     drawFestivalOutfit(ctx, f, headphones);
     ctx.restore();
     return;
   }
-  // Scarf sits under the chin, leaving the face and expression clear.
-  ctx.fillStyle = '#bc2d42';
-  ctx.beginPath(); ctx.moveTo(-35, 35); ctx.quadraticCurveTo(0, 42, 35, 35);
-  ctx.lineTo(34, 44); ctx.quadraticCurveTo(0, 50, -34, 44); ctx.closePath(); ctx.fill();
-  ctx.save(); ctx.translate(24, 43); ctx.rotate(-.2 + f.sway);
-  ctx.fillStyle = '#d44350'; ctx.fillRect(-5, -2, 10, 24);
-  ctx.fillStyle = '#ffefd4'; ctx.fillRect(-5, 18, 10, 4); ctx.restore();
+  if (f.theme !== 'none' || f.scarf) {
+    // Scarf sits under the chin, leaving the face and expression clear.
+    ctx.fillStyle = '#bc2d42';
+    ctx.beginPath(); ctx.moveTo(-35, 35); ctx.quadraticCurveTo(0, 42, 35, 35);
+    ctx.lineTo(34, 44); ctx.quadraticCurveTo(0, 50, -34, 44); ctx.closePath(); ctx.fill();
+    ctx.save(); ctx.translate(24, 43); ctx.rotate(-.2 + f.sway);
+    ctx.fillStyle = '#d44350'; ctx.fillRect(-5, -2, 10, 24);
+    ctx.fillStyle = '#ffefd4'; ctx.fillRect(-5, 18, 10, 4); ctx.restore();
+  }
   if (f.theme === 'lunar-new-year') {
     ctx.save(); ctx.translate(0, 51); ctx.rotate(f.sway);
     ctx.fillStyle = '#edbe65'; ctx.beginPath();
     ctx.moveTo(0, -12); ctx.lineTo(12, 0); ctx.lineTo(0, 12); ctx.lineTo(-12, 0); ctx.closePath(); ctx.fill();
     ctx.fillStyle = '#a82e36'; ctx.font = 'bold 14px serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText('福', 0, 1); ctx.restore();
-  } else if (!headphones) {
+  } else if (!headphones && (f.theme === 'christmas' || f.hat)) {
     ctx.save(); ctx.translate(-3, -36 - (1 - f.reveal) * 22);
     ctx.save(); ctx.rotate(f.sway);
     const red = ctx.createLinearGradient(-28, -25, 30, 0);

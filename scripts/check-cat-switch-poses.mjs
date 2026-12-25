@@ -13,8 +13,9 @@ const fixture = (_req, res) => {
 import { KuroCatEngine } from '/src/catEngine.ts';
 import { KuroCatEngine3D } from '/src/catEngine3d.ts';
 import {DEFAULT_BUILTIN_CATS} from '/src/catSkins.ts';
-import { catSwitchMotion, catSwitchPose, CAT_SWITCH_SAMPLE_MS, CAT_SWITCH_MS } from '/src/catSwitch.ts';
-window.runSwitchChecks = () => {
+import { playHandover } from '/src/catHandover.ts';
+import { CatSwitchAnimation, catSwitchMotion, catSwitchPose, CAT_SWITCH_SAMPLE_MS, CAT_SWITCH_MS } from '/src/catSwitch.ts';
+window.runSwitchChecks = async () => {
   const results = [];
   const assert = (value, reason) => { if (!value) throw Error(reason); };
   for (const [mode, Engine] of [['2D', KuroCatEngine], ['3D', KuroCatEngine3D]]) {
@@ -100,11 +101,41 @@ window.runSwitchChecks = () => {
       const frame=engine.captureSwitchFrame(role==='outgoing'?'angry':'rest',catSwitchMotion(ms,role));
       frame.style.cssText='display:block;width:240px;height:auto';figure.append(frame);row.append(figure);
     }
-    document.body.append(row);holder.remove();
+    document.body.append(row);
     const start=performance.now();
     const sequence=engine.captureSwitchSequence('incoming');
     window.captureTimings??=[];window.captureTimings.push({mode,frames:sequence.length,ms:Math.round(performance.now()-start)});
-    if (mode==='3D') engine.dispose();
+    if (mode==='3D') {
+      const stage = document.createElement('div');
+      const animation = new CatSwitchAnimation(stage);
+      engine.setCatSkin(DEFAULT_BUILTIN_CATS.find(s => s.id === 'black'));
+      const opening = engine.captureSwitchFrame('rest');
+      engine.setCatSkin(DEFAULT_BUILTIN_CATS.find(s => s.id === 'ragdoll'));
+      const closing = engine.captureSwitchFrame('rest');
+      const play = () => playHandover(animation, engine, 'black', 'ragdoll', opening, closing, 30);
+      const restored = () => !animation.active && !stage.childElementCount && engine.catRoot.visible && engine.catLimbs.visible;
+      const pending = play();
+      animation.cancel();
+      await pending;
+      assert(restored(), 'cancelled preparation restarted the handover');
+      await play();
+      assert(animation.active && !engine.catRoot.visible && stage.childElementCount === 1, 'overlapping 3D actors');
+      animation.cancel();
+      assert(restored(), 'cancelled handover left the live cat hidden');
+      await play();
+      await new Promise(resolve => setTimeout(resolve, 1250));
+      const frame = stage.firstElementChild;
+      const rgba = pixels(frame);
+      for (const x of [.3, .7]) {
+        const pixel = Math.floor(frame.height * .6) * frame.width + Math.floor(frame.width * x);
+        assert(rgba[4 * pixel + 3] > 0, 'missing actor during handover');
+      }
+      await new Promise(resolve => setTimeout(resolve, 3900));
+      assert(restored(), 'completed handover did not restore the live cat');
+      results.push('3D built-in handover: preparation, cancellation, two actors and final seat');
+      engine.dispose();
+    }
+    holder.remove();
   }
   return results;
 };
@@ -164,7 +195,7 @@ try {
   await call('Page.navigate',{url:server.resolvedUrls.local[0]+'switch-test'});
   for(let i=0;i<100&&!await evaluate('Boolean(window.runSwitchChecks)');i++)await wait(100);
   const results=await evaluate('runSwitchChecks()');
-  assert.equal(results.length,12);
+  assert.equal(results.length,13);
   console.log(results.join('\n'));
   console.log(await evaluate('window.captureTimings'));
   const shot=await call('Page.captureScreenshot',{format:'png'});

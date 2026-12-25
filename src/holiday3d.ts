@@ -206,8 +206,8 @@ export class Holiday3D {
 
   update(frame: HolidayFrame, bend: { x: number; z: number; squash: number }, headphones: boolean, headRoll: number, headWidth = 1, reduced = false, neckRadius = .6): void {
     const enabled = frame.theme !== 'none';
-    this.hat.visible = frame.theme === 'christmas' && !headphones;
-    this.scarf.visible = frame.theme === 'christmas' || frame.theme === 'lunar-new-year';
+    this.hat.visible = (frame.theme === 'christmas' || (frame.theme === 'none' && !!frame.hat)) && !headphones;
+    this.scarf.visible = frame.theme === 'christmas' || frame.theme === 'lunar-new-year' || (frame.theme === 'none' && !!frame.scarf);
     this.rabbit.visible = frame.theme === 'mid-autumn' && !headphones;
     this.witch.visible = frame.theme === 'halloween' && !headphones;
     this.fangs.visible = frame.theme === 'halloween' && frame.gesture > .05;

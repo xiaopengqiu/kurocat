@@ -9,6 +9,8 @@ export interface HolidayPreferences {
   holidayEffects?: HolidayEffects;
 }
 export interface HolidayFrame {
+  hat?: boolean;
+  scarf?: boolean;
   theme: HolidayTheme;
   effects: HolidayEffects;
   reveal: number;

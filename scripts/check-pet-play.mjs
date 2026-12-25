@@ -52,7 +52,7 @@ window.runTaskChecks=()=>{
  }
  let active=false,action,rects=[];
  const target={setDeskToy(){},startPetPlay(value){action=value;active=true},stopPetPlay(){active=false},getPetPlayState(){return {active,toy:{x:100,y:120,radius:12}}}};
- const controls=new PlayControls(()=>target,()=>true,value=>{rects=value},()=>{});
+ const controls=new PlayControls(()=>target,()=>true,value=>{rects=value},()=>{},()=>{},()=>[]);
  controls.sync();assert(rects.length===1,'idle must capture only the ball');
  document.querySelector('.pet-play-hit').click();assert(action==='toy','toy click does not start action');
  controls.start('fly');assert(action==='fly'&&rects.length===2,'manual game missing stop region');

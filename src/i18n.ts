@@ -89,7 +89,14 @@ export function isWindowsPlatform(): boolean {
   return typeof navigator !== 'undefined' && /Win/i.test(navigator.platform || navigator.userAgent);
 }
 
+const localeListeners = new Set<() => void>();
+export function onLocaleChange(listener: () => void) {
+  localeListeners.add(listener);
+  return () => localeListeners.delete(listener);
+}
+
 export function setActiveLocale(setting?: string | null, backendResolved?: string | null): ShippedLocale {
+  const previous = activeLocale;
   const norm = normalizeLanguageSetting(setting);
   if (norm === 'auto') {
     activeLocale = backendResolved ? resolveLocaleTag(backendResolved) : detectBrowserLocale();
@@ -98,6 +105,7 @@ export function setActiveLocale(setting?: string | null, backendResolved?: strin
   }
   if (typeof document !== 'undefined') {
     document.documentElement.lang = activeLocale;
+    if (previous !== activeLocale) localeListeners.forEach(update => update());
   }
   return activeLocale;
 }

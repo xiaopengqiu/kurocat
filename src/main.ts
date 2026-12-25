@@ -1,3 +1,6 @@
+import { DeskLife } from './deskLife';
+import { bindLifeMenu, type DeskAction } from './lifeMenu';
+import type { Touch } from './catLife';
 import { PlayControls } from './playControls';
 import type { PlayAction } from './petPlay';
 import { bindHolidayControls, syncHolidayControls } from './holidayPreferences';
@@ -5,6 +8,8 @@ import { holidayRuntime, type HolidayPreferences, type HolidayTheme } from './ho
 import './style.css';
 import { showPetNotification, setUpdateNotificationText, observePetNotificationSpace, bindNotificationDetails } from './petNotifications';
 import { CAT_SWITCH_MS, CatSwitchAnimation, type CatSwitchStyle } from './catSwitch';
+import { playHandover } from './catHandover';
+import { isCastSkin, type CastId } from './handoverLite/cast';
 import { bindIdleControls, syncIdleControls } from './idlePreferences';
 import { idleDelaySeconds, isPetTap, type PawSide } from './petInteraction';
 import { invoke } from '@tauri-apps/api/core';
@@ -216,6 +221,14 @@ let active3d = false;
 let privacyActive = false;
 let gameActive = false;
 
+const activities = new DeskLife({
+  flat: engine, spatial: () => active3d ? engine3d : null,
+  cats: () => catList, breed: () => settings.catBreed,
+  privacy: () => privacyActive,
+  allowed: () => !privacyActive && !tailPickerOpen && (!settings.clickThroughLocked || altOverride),
+  prepare: () => { catSwitch.cancel(); closeContextMenu(); },
+});
+
 const agentCompanion = new AgentCompanionController({
   bubbleEl: agentBubbleEl,
   getTarget: () => (active3d && engine3d ? engine3d : engine),
@@ -243,6 +256,7 @@ function bindCanvas3dListeners(el: HTMLCanvasElement): void {
     ev.preventDefault();
     if (el !== canvas3d) return;
     catSwitch.cancel();
+    activities.stop();
     canvas3dDirty = true;
     if (engine3d) {
       const dead = engine3d;
@@ -700,6 +714,7 @@ function openContextMenu(clientX: number, clientY: number): void {
 }
 
 async function openTailPicker(): Promise<void> {
+  activities.stop();
   if (tailPickerOpen || tailPickerLoading) return;
   tailPickerLoading = true;
   try {
@@ -1088,7 +1103,10 @@ async function triggerManualUpdateCheck(): Promise<void> {
 async function bootstrap(): Promise<void> {
   const playControls = new PlayControls(() => active3d && engine3d ? engine3d : engine,
     () => !privacyActive && !tailPickerOpen && (!settings.clickThroughLocked || altOverride),
-    bounds => { void invoke('set_pet_play_bounds', { bounds }); syncWin7OverlayFn?.(false); }, closeContextMenu);
+    bounds => { void invoke('set_pet_play_bounds', { bounds }); syncWin7OverlayFn?.(false); }, closeContextMenu,
+    () => activities.stop(), () => { activities.sync(); return activities.fullWindow ? [[0,0,1,1]] : activities.tailBounds(); });
+  bindLifeMenu(action => void activities.start(action));
+  await listen<DeskAction>('cat-life', event => void activities.start(event.payload));
   await listen<PlayAction>('pet-play', event => playControls.start(event.payload));
   bindIdleControls(() => settings, applySettingsPatch);
   bindHolidayControls(applySettingsPatch, theme => { holidayRuntime.preview(theme); closeContextMenu(); });
@@ -1229,7 +1247,7 @@ async function bootstrap(): Promise<void> {
     });
   }
 
-  await listen<AppSettings & { animateCatSwitch?: boolean }>('kuro-settings', (ev) => {
+  await listen<AppSettings & { animateCatSwitch?: boolean }>('kuro-settings', async (ev) => {
     const { animateCatSwitch, ...nextSettings } = ev.payload;
     const prevLock = lastKnownLockState;
     const prevRenderMode = settings.renderMode;
@@ -1240,19 +1258,28 @@ async function bootstrap(): Promise<void> {
     let angryCat: HTMLCanvasElement | null = null;
     let outgoingFrames: HTMLCanvasElement[] | null = null;
     let switchStyle: CatSwitchStyle = 'grumpy';
+    let cast: [CastId, CastId] | undefined;
+    const switching = catSwitch.active;
+    if (changedBreed || changedView || nextSettings.clickThroughLocked !== settings.clickThroughLocked) activities.stop();
     if (changedBreed || changedView) { catSwitch.cancel(); target.stopPetPlay(); }
     if (changedBreed && animateCatSwitch) {
       const now = performance.now();
-      const repeated = now - lastManualCatSwitchAt < CAT_SWITCH_MS;
+      const repeated = switching || now - lastManualCatSwitchAt < CAT_SWITCH_MS;
       lastManualCatSwitchAt = now;
       if (!repeated && !changedView && !privacyActive && !tailPickerOpen && !isWin7Ulw &&
           settings.catBreed !== 'dafeiyu' && nextSettings.catBreed !== 'dafeiyu' &&
           !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
         try {
-          switchStyle = catSwitch.chooseStyle();
           oldCat = target.captureSwitchFrame('rest');
-          if (oldCat) angryCat = target.captureSwitchFrame('angry');
-          if (oldCat && angryCat) outgoingFrames = target.captureSwitchSequence('outgoing', switchStyle);
+          const from = catList.find(c => c.id === settings.catBreed);
+          const to = catList.find(c => c.id === nextSettings.catBreed);
+          if (target === engine3d && isCastSkin(from) && isCastSkin(to)) {
+            cast = [from.id, to.id];
+          } else if (oldCat) {
+            switchStyle = catSwitch.chooseStyle();
+            angryCat = target.captureSwitchFrame('angry');
+            if (angryCat) outgoingFrames = target.captureSwitchSequence('outgoing', switchStyle);
+          }
         } catch (error) {
           console.warn('Could not capture the outgoing cat:', error);
         }
@@ -1264,10 +1291,12 @@ async function bootstrap(): Promise<void> {
     }
     lastKnownLockState = settings.clickThroughLocked;
     syncMenuUI();
-    if (oldCat && angryCat && outgoingFrames && target === (active3d && engine3d ? engine3d : engine)) {
+    if (oldCat && (cast || (angryCat && outgoingFrames)) && target === (active3d && engine3d ? engine3d : engine)) {
       try {
         const newCat = target.captureSwitchFrame('rest');
-        if (newCat) {
+        if (newCat && cast && target === engine3d) {
+          await playHandover(catSwitch, target, cast[0], cast[1], oldCat, newCat, settings.fpsCap === 30 ? 30 : 50);
+        } else if (newCat && angryCat && outgoingFrames) {
           const incomingFrames = target.captureSwitchSequence('incoming', switchStyle);
           target.triggerWakeDemo();
           target.setSwitchDeskOnly(true);
@@ -1353,7 +1382,7 @@ async function bootstrap(): Promise<void> {
     screenY: number;
     moved: boolean;
     released: boolean;
-    gesture: { kind: 'pat'; direction: number } | { kind: 'high-five'; side: PawSide };
+    gesture: { kind: 'touch'; zone: Touch } | { kind: 'pat'; direction: number } | { kind: 'high-five'; side: PawSide };
     target: KuroCatEngine | KuroCatEngine3D;
   } | null = null;
   const releasePetPress = () => {
@@ -1369,7 +1398,8 @@ async function bootstrap(): Promise<void> {
       if (press.target !== target || privacyActive || tailPickerOpen) return;
       if (settings.clickThroughLocked && !altOverride) return;
       if (!isPetTap(duration, press.moved)) return;
-      if (press.gesture.kind === 'pat') target.patHead(press.gesture.direction);
+      if (press.gesture.kind === 'touch') void activities.start(press.gesture.zone);
+      else if (press.gesture.kind === 'pat') { target.patHead(press.gesture.direction); target.life.pat(performance.now()); }
       else target.highFive(press.gesture.side);
     }, 50);
   };
@@ -1402,6 +1432,8 @@ async function bootstrap(): Promise<void> {
     const p = ev.payload;
     switch (p.kind) {
       case 'keyDown':
+        if (p.vk === 27 && activities.occupied) activities.stop();
+        else if (!p.repeat) activities.typing(performance.now());
         agentCompanion.notifyRealUserInput();
         if (tailPickerOpen) {
           if (!p.repeat) {
@@ -1427,6 +1459,7 @@ async function bootstrap(): Promise<void> {
         else engine.onGlobalMouseMove(p.nx, p.ny);
         break;
       case 'mouseDown':
+        activities.target.life.interruptIdle();
         agentCompanion.notifyRealUserInput();
         if (active3d && engine3d) engine3d.onMouseDown(p.button);
         else engine.onMouseDown(p.button);
@@ -1450,7 +1483,7 @@ async function bootstrap(): Promise<void> {
 
   await listen<boolean>('kuro-privacy', (ev) => {
     privacyActive = Boolean(ev.payload);
-    if (privacyActive) catSwitch.cancel();
+    if (privacyActive) { catSwitch.cancel(); activities.stop(); }
     engine.setPrivacyMode(privacyActive);
     engine3d?.setPrivacyMode(privacyActive);
     agentCompanion.setPrivacyMode(privacyActive);
@@ -1487,6 +1520,10 @@ async function bootstrap(): Promise<void> {
       agentDetails?.pointer(c.windowRelX * window.innerWidth, c.windowRelY * window.innerHeight);
     }
     altOverride = Boolean(c.altOverride);
+    const zone = c.insideWindow && c.windowRelX !== undefined && c.windowRelY !== undefined
+      ? activities.zone(c.windowRelX*innerWidth, c.windowRelY*innerHeight) : null;
+    activities.target.life.point(zone, performance.now());
+    if (activities.occupied || zone) return;
     if (active3d && engine3d) engine3d.onWindowCursor(c.relX, c.relY, c.overCat);
     else engine.onWindowCursor(c.relX, c.relY, c.overCat);
     const interactive = !settings.clickThroughLocked || altOverride;
@@ -1517,6 +1554,7 @@ async function bootstrap(): Promise<void> {
 
   // Left-click keycap toggle in tail-picker mode, OR drag to reposition transparent window (both 2D & 3D canvases!)
   const handleCanvasMouseDown = async (e: MouseEvent) => {
+    if (activities.occupied) return;
     if (e.button === 0) {
       closeContextMenu();
       if (tailPickerOpen) {
@@ -1533,7 +1571,8 @@ async function bootstrap(): Promise<void> {
       const canPet = !tailPickerOpen && !privacyActive;
       const side = canPet ? target.pawTapSide(e.clientX, e.clientY) : null;
       const direction = canPet && side === null ? target.headPatDirection(e.clientX, e.clientY) : null;
-      const gesture = side !== null ? { kind: 'high-five' as const, side }
+      const zone = canPet ? activities.zone(e.clientX, e.clientY) : null;
+      const gesture = zone ? { kind: 'touch' as const, zone } : side !== null ? { kind: 'high-five' as const, side }
         : direction !== null ? { kind: 'pat' as const, direction } : null;
       petPress = gesture ? {
         at: performance.now(), screenX: e.screenX, screenY: e.screenY,

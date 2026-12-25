@@ -304,3 +304,7 @@ export const DEFAULT_BUILTIN_CATS: CatSkinConfig[] = [
     accentSideColor: '#2563eb',
   },
 ];
+
+export function isNonCatBreedId(id?: string) {
+  return id === 'dafeiyu';
+}

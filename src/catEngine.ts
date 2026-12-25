@@ -1,3 +1,59 @@
+import { CatLife, pawTarget, type Features } from './catLife';
+export interface Fishing2DPose {
+  headTilt?: number;
+  eyeLookX?: number;
+  eyeLookY?: number;
+  faceTurnX?: number;
+  happy?: boolean;
+  curious?: number;
+  cross?: number;
+  hopY?: number;
+  tailBoost?: number;
+}
+
+export interface Fishing2DRenderContext {
+  ctx: CanvasRenderingContext2D;
+  logicalW: number;
+  logicalH: number;
+  isDaFeiYu?: boolean;
+  isAnimeChibi?: boolean;
+  catCenterX: number;
+  catBaseY: number;
+  catShiftY: number;
+  headX: number;
+  headY: number;
+  crownX: number;
+  crownY: number;
+  headTilt: number;
+  faceTurnX: number;
+  leftShoulder: { x: number; y: number };
+  rightShoulder: { x: number; y: number };
+  breath: number;
+  dt: number;
+  drawArm: (
+    side: 'left' | 'right',
+    sx: number,
+    sy: number,
+    px: number,
+    py: number,
+    squash?: number,
+  ) => void;
+  drawFishingHandOverlay?: (
+    side: 'left' | 'right',
+    px: number,
+    py: number,
+  ) => void;
+}
+
+export interface Fishing2DHook {
+  catOffsetY?: number;
+  step?: (dt: number) => Fishing2DPose | void;
+  drawBackground: (rc: Fishing2DRenderContext) => void;
+  drawHeadOverlay?: (rc: Fishing2DRenderContext) => void;
+  drawForeground: (rc: Fishing2DRenderContext) => void;
+  /** Optional foreground prop layer (e.g. 2D piano cabinet & keys) kept visible behind privacy-shield paws. */
+  drawPrivacyForeground?: (rc: Fishing2DRenderContext) => void;
+}
 import { PetPlay, drawPlayToy, type PlayAction } from './petPlay';
 import { holidayHeadClearance, holidayRuntime, holidayReducedMotion, type HolidayFrame } from './holiday';
 import { drawHolidayOutfit, drawHolidayScene } from './holiday2d';
@@ -428,11 +484,25 @@ export class KuroCatEngine {
     const head = this.spinePoint(0.24, breath);
     const contour = this.customSkin?.contour;
     const earHeight = contour?.earShape === 'tall' ? 38 : contour?.earShape === 'small' ? 16 : 27;
-    const clearance = Math.max(holidayHeadClearance(this.holidayFrame.theme, this.headsetSpring.x > .1), 30 + earHeight * (contour?.earScale ?? 1) + Math.abs(Math.sin(this.headTilt)) * 34);
+    const clearance = Math.max(holidayHeadClearance(this.holidayFrame.hat ? 'christmas' : this.holidayFrame.theme, this.headsetSpring.x > .1), 30 + earHeight * (contour?.earScale ?? 1) + Math.abs(Math.sin(this.headTilt)) * 34);
     return {
       x: rect.left + (offsetX + head.x * uniformScale) * rect.width / this.canvas.width,
       y: rect.top + (offsetY + (head.y + this.playPose.peek * this.catHeight * .74 - clearance) * uniformScale) * rect.height / this.canvas.height,
     };
+  }
+
+  public getLogicalViewportTransform(): { offsetX: number; offsetY: number; uniformScale: number; dpr: number } {
+    const t = this.getViewportTransform();
+    const dpr = this.canvas.clientWidth > 0 ? this.canvas.width / this.canvas.clientWidth : 1;
+    return { ...t, dpr };
+  }
+
+  private fishing2dHook: Fishing2DHook | null = null;
+  private fishing2dPose: Fishing2DPose | null = null;
+  public setFishing2DHook(hook: Fishing2DHook | null) {
+    this.fishing2dHook = hook;
+    this.fishing2dPose = null;
+    this.triggerWakeDemo();
   }
 
   public getKeyboardClientBounds(): DOMRect {
@@ -956,7 +1026,15 @@ export class KuroCatEngine {
     };
 
     this.resize();
-    window.addEventListener('resize', () => this.resize());
+    window.addEventListener('resize', this.onResize);
+  }
+
+  private readonly onResize = () => this.resize();
+
+  public dispose() {
+    this.stop();
+    window.removeEventListener('resize', this.onResize);
+    this.releaseCachedResources();
   }
 
   public resize(): void {
@@ -1000,6 +1078,17 @@ export class KuroCatEngine {
     this.gameActive = Boolean(active);
   }
 
+  readonly life = new CatLife();
+  private lifePose = this.life.pose(0);
+  private readonly tailTouches = Array.from({ length: 8 }, () => ({ x: 0, y: 0 }));
+  features(): Features {
+    const { offsetX, offsetY, uniformScale, dpr } = this.getLogicalViewportTransform();
+    const r = this.canvas.getBoundingClientRect();
+    const project = (x: number, y: number) => ({ x:r.left+(offsetX+x*uniformScale)/dpr, y:r.top+(offsetY+y*uniformScale)/dpr });
+    const h = this.spinePoint(.24, 0);
+    return { mouth: project(h.x + this.faceTurnX*.72, h.y + 17), radius:52*uniformScale/dpr,
+      tail:this.tailTouches.map(p => project(p.x, p.y)) };
+  }
   private readonly petPlay = new PetPlay();
   private playPose = this.petPlay.pose(0);
   public setDeskToy(enabled: boolean): void { this.petPlay.enabled = enabled; if (!enabled) this.stopPetPlay(); this.wakeRendering(); }
@@ -1019,7 +1108,7 @@ export class KuroCatEngine {
     const rect = this.canvas.getBoundingClientRect(), transform = this.getViewportTransform();
     const base = this.spinePoint(1, 0);
     const x = base.x + pose.x * 100, y = base.y + 4 - pose.lift * 155;
-    return { active: pose.active, toy: pose.visible && pose.mode !== 'fly' && !this.privacyMode && this.catBreed !== 'dafeiyu' ? {
+    return { active: pose.active, toy: !this.life.active && !this.fishing2dHook && pose.visible && pose.mode !== 'fly' && !this.privacyMode && this.catBreed !== 'dafeiyu' ? {
       x: rect.left + (transform.offsetX + x * transform.uniformScale) * rect.width / this.canvas.width,
       y: rect.top + (transform.offsetY + y * transform.uniformScale) * rect.height / this.canvas.height,
       radius: Math.max(10, 12 * transform.uniformScale * rect.width / this.canvas.width),
@@ -1070,7 +1159,7 @@ export class KuroCatEngine {
     this.onAfterRender?.();
 
     if (this.rafId !== frameId) return;
-    const active = this.playPose.active || now - this.lastActivityAt < IDLE_RENDER_AFTER_MS || this.idleStretch > 0;
+    const active = this.life.active || !!this.fishing2dHook || this.playPose.active || now - this.lastActivityAt < IDLE_RENDER_AFTER_MS || this.idleStretch > 0;
 
     if (this.sleepAmount > 0.96) {
       if (!this.sleepTrimSent) {
@@ -1277,7 +1366,7 @@ export class KuroCatEngine {
 
   public shouldPauseAutoTyping(): boolean {
     const pose = this.petGesture.pose(performance.now());
-    if (this.playPose.active) return true;
+    if (this.playPose.active || this.life.active || this.fishing2dHook) return true;
     return this.petEnergy > 0.3 || pose.tap > 0 || pose.contentment > 0.01 || Math.abs(pose.lean) > 0.01 || pose.highFive !== null ||
       this.taskPose.wrist > 0 || this.taskPose.settle > 0 || (this.holidayFrame.theme === 'mid-autumn' && this.holidayFrame.gesture > .01);
   }
@@ -1350,9 +1439,11 @@ export class KuroCatEngine {
     const hunchY = (this.typingHunch * 13 + this.bodyBob * 3.2 + breath) * shearCurve + swayDipY + sleepSinkY + squashDipY;
     // Slight forward drop when leaning deeply to the mouse
     const leanDropY = Math.abs(this.spineLean) * 6 * shearCurve;
+    const tw = this.lifePose.tw;
+    const crouch = Math.max(0, tw.rootPitch) * 48;
     return {
-      x: this.catCenterX + leanX - (this.switchMotion?.walk ?? 0) * this.catHeight * .30 * shearCurve,
-      y: this.catTopY + t * this.catHeight + hunchY + leanDropY
+      x: this.catCenterX + leanX + tw.rumpWiggleX * 42 * t*t + (tw.bendX*85 + this.lifePose.knead*Math.sin(this.lifePose.phase*5)*6)*shearCurve - (this.switchMotion?.walk ?? 0) * this.catHeight * .30 * shearCurve,
+      y: this.catTopY + t * this.catHeight + hunchY + leanDropY + (this.lifePose.pitch*36 + this.lifePose.squash*100 + crouch)*shearCurve
         + (this.switchMotion?.walk ?? 0) * this.catHeight * (.25 * shearCurve - .18),
     };
   }
@@ -1639,6 +1730,7 @@ export class KuroCatEngine {
       return;
     }
 
+    this.life.pointerMoved();
     this.wakeCat(now, this.asleep ? 'abrupt' : 'gentle');
     // On desktop, onGlobalMouseMove carries true full-screen 0..1 coords; on embedded web, window pointermove feeds onPointerSpeedSample directly
     if (!this.embedded) {
@@ -1851,6 +1943,7 @@ export class KuroCatEngine {
           if (this.petStrokeCount >= REQUIRED_STROKES && !this.asleep && this.sleepAmount < 0.35) {
             if (this.idleDelayMs !== undefined && !this.privacyMode && this.catBreed !== 'dafeiyu') {
               this.petGesture.stroke(now, dx / 10);
+              this.life.pat(now);
             }
             this.petEnergy = Math.min(1, this.petEnergy + dist * 0.015);
             this.wakeCat(now);
@@ -2062,9 +2155,12 @@ export class KuroCatEngine {
     if (this.privacyMode || this.petEnergy > 0.3 || holidayReducedMotion?.matches) this.taskFinish.clear();
     const finish = this.taskFinish.pose(now);
     if (this.privacyMode || this.catBreed === 'dafeiyu' || holidayReducedMotion?.matches) this.petPlay.stop();
-    this.petPlay.idle(now, idleMs, this.idleAnimationsEnabled && !this.gameActive && !this.asleep && !this.taskWorking && !this.taskWaiting && !this.privacyMode && isCatMode && !holidayReducedMotion?.matches);
+    this.petPlay.idle(now, idleMs, !this.life.active && !this.fishing2dHook && this.idleAnimationsEnabled && !this.gameActive && !this.asleep && !this.taskWorking && !this.taskWaiting && !this.privacyMode && isCatMode && !holidayReducedMotion?.matches);
     this.playPose = this.petPlay.pose(now);
-    const canSleep = !this.playPose.active && !finish.active && isCatMode && !this.taskWorking && !this.taskWaiting && !this.privacyMode && this.petEnergy < 0.15;
+    const life = this.lifePose = this.life.step(now, idleMs,
+      isCatMode && this.idleAnimationsEnabled && !this.asleep && !this.taskWorking && !this.taskWaiting &&
+      !this.privacyMode && !this.playPose.active && !this.fishing2dHook && !this.gameActive && !holidayReducedMotion?.matches);
+    const canSleep = !this.life.active && !this.fishing2dHook && !this.playPose.active && !finish.active && isCatMode && !this.taskWorking && !this.taskWaiting && !this.privacyMode && this.petEnergy < 0.15;
     const canStretch = this.idleDelayMs !== undefined && this.idleAnimationsEnabled && !this.gameActive;
     const sleep = this.sleepTransition.update(canSleep ? idleMs : 0, sleepAfterMs, canStretch, canSleep && this.asleep);
     this.idleStretch = Math.max(sleep.stretch, finish.stretch);
@@ -2134,14 +2230,14 @@ export class KuroCatEngine {
     this.crossAmount = Math.max(0, Math.min(1, this.crossSpring.step(crossTarget, dt)));
 
     // Idle fidgets when calmly awake and idle > 2.6s (tilt, single-ear flick, affectionate slowBlink, look around, tail flick)
-    if (this.idleAct && (this.playPose.active || !this.idleAnimationsEnabled || this.idleStretch > 0 || now > this.idleAct.t0 + this.idleAct.dur)) {
+    if (this.idleAct && (this.life.active || this.playPose.active || !this.idleAnimationsEnabled || this.idleStretch > 0 || now > this.idleAct.t0 + this.idleAct.dur)) {
       this.idleAct = null;
     }
     if (
       isCatMode &&
       !this.taskWorking && !this.taskWaiting && this.idleAnimationsEnabled &&
       this.idleStretch === 0 &&
-      !this.playPose.active && !this.idleAct &&
+      !this.life.active && !this.playPose.active && !this.idleAct &&
       now >= this.nextIdleActAt &&
       idleMs > 2600 &&
       !this.asleep &&
@@ -2248,24 +2344,36 @@ export class KuroCatEngine {
       fidgetTilt +
       curiousCock +
       sleepTilt + finish.nod * 0.08 + finish.slump * 0.07 + this.taskPose.headRoll + this.taskPose.acknowledge * 0.13 + petPose.lean * 0.23 + this.idleStretch * 0.09;
-    this.headTilt = this.headTiltSpring.step(desiredHeadTilt + wakeMotion * 0.06, dt);
+    this.headTilt = this.headTiltSpring.step(desiredHeadTilt + wakeMotion * 0.06 + life.roll + life.tw.rootRoll, dt);
+    if (this.fishing2dHook) {
+      const pose = this.fishing2dHook.step?.(dt) ?? null;
+      this.fishing2dPose = pose;
+      if (pose) {
+        this.headTilt = pose.headTilt ?? this.headTilt;
+        this.eyeLookX = pose.eyeLookX ?? this.eyeLookX;
+        this.eyeLookY = pose.eyeLookY ?? this.eyeLookY;
+        this.faceTurnX = pose.faceTurnX ?? this.faceTurnX;
+        this.curiousAmount = pose.curious ?? this.curiousAmount;
+        this.crossAmount = pose.cross ?? this.crossAmount;
+      }
+    }
 
 
     this.petEnergy = Math.max(0, this.petEnergy - dt * (this.cursorOverCat ? 0.22 : 1.15));
     this.lastDt = dt;
     const purring = this.petEnergy > 0.3 && !this.isCross;
-    const wantSquint = purring ? 1 : Math.max(petPose.tap, petPose.contentment * 0.85, this.idleStretch * 0.7, finish.slump * 0.7);
+    const wantSquint = purring ? 1 : Math.max(life.closed, petPose.tap, petPose.contentment * 0.85, this.idleStretch * 0.7, finish.slump * 0.7);
     this.squintAmount += (wantSquint - this.squintAmount) * (1 - Math.exp(-12 * dt));
     const wantPrivacy = this.privacyMode ? 1 : 0;
     this.privacyClose += (wantPrivacy - this.privacyClose) * (1 - Math.exp(-14 * dt));
     this.purrAmount += ((purring ? 1 : 0) - this.purrAmount) * (1 - Math.exp(-12 * dt));
     catAudio.setPurrIntensity(
-      this.catBreed !== 'dafeiyu' && !this.privacyMode && this.purrAmount > 0.25 ? this.purrAmount : 0,
+      isCatMode && !this.privacyMode ? Math.max(life.purr*.78, this.purrAmount > .25 ? this.purrAmount : 0) : 0,
     );
 
     // Dynamic ear spring (5.2Hz, damping 0.36): perks up when curious/excited, flattens into airplane ears when cross!
     const earTarget = isCatMode
-      ? 0.12 * this.typingEnergy * (1 - this.crossAmount) +
+      ? life.perk*.24 - life.wipe*.25 - life.tw.airplaneEars*.48 + 0.12 * this.typingEnergy * (1 - this.crossAmount) +
         0.16 * curiousClamped -
         0.18 * this.squintAmount -
         0.58 * this.crossAmount -
@@ -2449,12 +2557,13 @@ export class KuroCatEngine {
       targetGazeX = this.playPose.mode === 'peek' ? this.playPose.turn : this.playPose.x * .6;
       targetGazeY = this.playPose.mode === 'peek' ? .1 : this.playPose.mode === 'fly' ? .85 - this.playPose.lift : .55;
     }
+    if (life.look) { targetGazeX = life.gaze; targetGazeY = -life.gazeY; }
     this.eyeLookX = Math.max(-1.05, Math.min(1.05, this.eyeXSpring.step(targetGazeX, dt)));
     this.eyeLookY = Math.max(-1.05, Math.min(1.05, this.eyeYSpring.step(targetGazeY, dt)));
 
     const huffFace = this.crossAmount * this.crossHuffDir * 7.5;
     const lookFace = act && act.kind === 'look' ? act.side * 5.5 * actEnv : 0;
-    const targetFaceTurn = this.playPose.mode === 'fly' || this.playPose.mode === 'tail' ? this.playPose.turn * 22 :
+    const targetFaceTurn = life.look ? life.gaze*13 : this.playPose.mode === 'fly' || this.playPose.mode === 'tail' ? this.playPose.turn * 22 :
       gx * (5.2 + curiousClamped * 3.8) * (1 - this.crossAmount * 0.75) +
       huffFace +
       lookFace +
@@ -2661,9 +2770,12 @@ export class KuroCatEngine {
     if (!catOnly) this.holidayFrame = holidayRuntime.frame(performance.now(), new Date(), {
       interacting: this.petEnergy > 0.3, quiet: this.privacyMode || this.playPose.active || this.catBreed === 'dafeiyu', reducedMotion: holidayReducedMotion?.matches,
     });
+    if (this.fishing2dHook) this.holidayFrame.theme = 'none';
+    this.holidayFrame.hat = !this.fishing2dHook && this.life.knitting.wearSantaHat;
+    this.holidayFrame.scarf = !this.fishing2dHook && this.life.knitting.wearChristmasScarf;
     if (this.holidayFrame.theme === 'mid-autumn' && this.highFivePose) this.holidayFrame.gesture = 0;
     if (!catOnly) {
-      const appearance = this.holidayFrame.theme + '/' + (this.headsetSpring.x > .1);
+      const appearance = this.holidayFrame.theme + '/' + this.holidayFrame.hat + '/' + (this.headsetSpring.x > .1);
       if (appearance !== this.holidayAppearance) {
         this.holidayAppearance = appearance;
         window.dispatchEvent(new Event('pet-renderer-change'));
@@ -2698,13 +2810,56 @@ export class KuroCatEngine {
     }
 
     // Layer 1: Mini mouse & mechanical keyboard (both hop organically on grumpy tail desk-slam!)
-    if (!catOnly) {
+    let fishingRc: Fishing2DRenderContext | null = null;
+    if (!catOnly && this.fishing2dHook) {
+      const catShiftY = (this.fishing2dHook.catOffsetY ?? 0) + (this.fishing2dPose?.hopY ?? 0);
+      const headCenter = this.spinePoint(0.24, breath);
+      const crownRelY = this.spinePoint(0.11, breath).y - headCenter.y;
+      const hcx = headCenter.x + purrShift;
+      const hcy = headCenter.y;
+      const crownPt = {
+        x: hcx - crownRelY * Math.sin(this.headTilt),
+        y: hcy + crownRelY * Math.cos(this.headTilt),
+      };
+      const lSh = this.getLiveShoulder(this.leftPaw, breath);
+      const rSh = this.getLiveShoulder(this.rightPaw, breath);
+      fishingRc = {
+        ctx,
+        logicalW: this.logicalW,
+        logicalH: this.logicalH,
+        isDaFeiYu: false,
+        catCenterX: this.catCenterX,
+        catBaseY: this.catBaseY,
+        catShiftY,
+        headX: hcx,
+        headY: hcy,
+        crownX: crownPt.x,
+        crownY: crownPt.y,
+        headTilt: this.headTilt,
+        faceTurnX: this.faceTurnX,
+        leftShoulder: lSh,
+        rightShoulder: rSh,
+        breath,
+        dt: this.lastDt,
+        drawArm: (side, sx, sy, px, py, squash = 0) => {
+          this.drawPlumpCatArm(ctx, side, sx, sy, px, py, squash, true);
+        },
+      };
+      this.fishing2dHook.drawBackground(fishingRc);
+    } else if (!catOnly) {
       this.drawMiniMouse(ctx);
       this.drawKeyboard(ctx);
     }
 
     if (catOnly || !this.switchDeskOnly) {
       ctx.save();
+      if (this.lifePose.a === 'wand') {
+        const tw = this.lifePose.tw;
+        ctx.translate(this.catCenterX+tw.rootOffsetX*95, this.catBaseY-tw.rootOffsetY*95);
+        ctx.rotate(-tw.rootRoll);
+        ctx.translate(-this.catCenterX,-this.catBaseY);
+      }
+      if (fishingRc) ctx.translate(0, fishingRc.catShiftY);
       if (this.playPose.peek > 0) {
         ctx.beginPath();ctx.rect(0, 0, this.logicalW, this.kbCenterY - this.kbHeight * .15);ctx.clip();
         ctx.translate(0, this.playPose.peek * this.catHeight * .74);
@@ -2716,9 +2871,15 @@ export class KuroCatEngine {
       this.drawCatBody(ctx, breath, purrShift);
 
       // Layer 4: True-scale velvety cat paws (tapered idle legs / planted diagonal mouse support leg / bent curled chest paw / plump round poking paw!)
-      this.drawPaw(ctx, this.leftPaw, breath);
-      this.drawPaw(ctx, this.rightPaw, breath);
+      if (fishingRc && this.fishing2dHook) {
+        this.fishing2dHook.drawHeadOverlay?.(fishingRc);
+        this.fishing2dHook.drawForeground(fishingRc);
+      } else {
+        this.drawPaw(ctx, this.leftPaw, breath);
+        this.drawPaw(ctx, this.rightPaw, breath);
+      }
 
+      if (this.lifePose.knit) this.drawKnitting(ctx);
       // Layer 4.5: Alive cat comic FX (anger 💢 mark, tail-slam starburst & dust puffs, sleepy Zzz bubbles)
       this.drawCatAliveFx(ctx, performance.now(), breath, !catOnly);
       ctx.restore();
@@ -2726,7 +2887,7 @@ export class KuroCatEngine {
 
     if (!catOnly) {
       const base = this.spinePoint(1, breath);
-      drawPlayToy(ctx, this.privacyMode ? { ...this.playPose, visible: false } : this.playPose,
+      drawPlayToy(ctx, this.privacyMode || this.life.active || this.fishing2dHook ? { ...this.playPose, visible: false } : this.playPose,
         base.x + this.playPose.x * 100, base.y + 4 - this.playPose.lift * 155);
     }
     if (!catOnly) {
@@ -2983,8 +3144,16 @@ export class KuroCatEngine {
     const cp1Y = restCp1Y + (patCp1Y - restCp1Y) * smoothR;
     const cp2X = restCp2X + (patCp2X - restCp2X) * smoothR;
     const cp2Y = restCp2Y + (patCp2Y - restCp2Y) * smoothR;
+    restEndX += this.lifePose.tw.tailX*75 - this.lifePose.tail*43;
+    restEndY -= this.lifePose.tw.tailUpright*75 + this.lifePose.tw.tailY*75 + this.lifePose.tail*(30 + 14*Math.sin(this.lifePose.phase*12));
     const endX = restEndX + (patEndX - restEndX) * smoothR;
     const endY = restEndY + (patEndY - restEndY) * smoothR;
+    // Sample the same cubic as the rendered tail, excluding the root behind the body.
+    this.tailTouches.forEach((point, i) => {
+      const u = .3 + i * .1, v = 1-u;
+      point.x = v*v*v*startX + 3*v*v*u*cp1X + 3*v*u*u*cp2X + u*u*u*endX;
+      point.y = v*v*v*startY + 3*v*v*u*cp1Y + 3*v*u*u*cp2Y + u*u*u*endY;
+    });
     const tipAngle = Math.atan2(endY - cp2Y, endX - cp2X);
     const tipSquash = this.catTail.impactSquash * smoothR;
 
@@ -3573,6 +3742,7 @@ export class KuroCatEngine {
     // 6) Expressive eyes (lemon-chartreuse for Black Cat / luminous sapphire-blue for Ragdoll!)
     this.drawEyes(ctx, wShift, -1);
     this.drawHeadphonesFront(ctx);
+    this.drawLifeMouth(ctx, wShift);
     drawHolidayOutfit(ctx, this.holidayFrame, this.headsetSpring.x > 0.1);
 
     ctx.restore(); // end head
@@ -4640,7 +4810,50 @@ export class KuroCatEngine {
     ctx.restore();
   }
 
+  private drawLifeMouth(ctx: CanvasRenderingContext2D, x: number) {
+    const { yawn, lick, sneeze } = this.lifePose;
+    const open = Math.max(yawn, lick*.55, sneeze*.7);
+    if (!open) return;
+    ctx.fillStyle = '#632b42';
+    ctx.beginPath(); ctx.ellipse(x, 18+4*open, 4+5*open, 10*open, 0, 0, 2*Math.PI); ctx.fill();
+    ctx.fillStyle = '#ff92a3';
+    ctx.beginPath(); ctx.ellipse(x, 19+8*open, 5, 3*open+7*lick, 0, 0, 2*Math.PI); ctx.fill();
+  }
+
+  private drawKnitting(ctx: CanvasRenderingContext2D) {
+    const phase = this.lifePose.phase*3.15;
+    ctx.save();
+    ctx.translate(this.catCenterX, this.catBaseY);
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 2; ctx.strokeStyle = '#bc344d';
+    ctx.beginPath(); ctx.moveTo(-91,-16); ctx.quadraticCurveTo(-46,0,0,-55); ctx.stroke();
+    ctx.fillStyle = '#da435c';
+    ctx.beginPath(); ctx.arc(-91,-16,16,0,Math.PI*2); ctx.fill();
+    for (let i=-2;i<=2;i++) {
+      ctx.beginPath(); ctx.ellipse(-91,-16,6+i*2,15,.64,0,Math.PI*2); ctx.stroke();
+    }
+    const rows = 6+Math.floor(this.life.progress*7);
+    for (let i=0;i<rows;i++) {
+      ctx.lineWidth=5; ctx.strokeStyle = i%5===4 ? '#ffe5cf' : i%2 ? '#c9354e' : '#ec5267';
+      const width = this.life.scarf ? 14 : 24-i;
+      ctx.beginPath(); ctx.moveTo(-width,-56+i*4); ctx.lineTo(width,-56+i*4); ctx.stroke();
+    }
+    ctx.strokeStyle='#edbe7e'; ctx.lineWidth=3;
+    for (const side of [-1,1]) {
+      ctx.beginPath(); ctx.moveTo(33*side, -42-side*8*Math.sin(phase)); ctx.lineTo(-12*side,-74+side*6*Math.sin(phase)); ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   private drawPaw(ctx: CanvasRenderingContext2D, paw: PawState, breath: number): void {
+    const target = pawTarget(this.lifePose, paw.side === 'left' ? -1 : 1);
+    if (target && !this.switchMotion) {
+      const sh = this.getLiveShoulder(paw, breath), live = this.pawCenter(paw, breath);
+      const anchor = this.spinePoint(target.face ? .24 : 1, breath);
+      const x = anchor.x + target.x*98, y = anchor.y - target.y*94;
+      this.drawPlumpCatArm(ctx, paw.side, sh.x, sh.y, live.x+(x-live.x)*target.w, live.y+(y-live.y)*target.w, 0, true);
+      return;
+    }
     if (this.switchMotion && this.switchMotion.deskBlend < 1) {
       const motion = this.switchMotion;
       const shoulder = this.getLiveShoulder(paw, breath);
@@ -5473,6 +5686,7 @@ export class KuroCatEngine {
 
     this.drawCustomEyes(ctx, s, wShift, -1);
     this.drawHeadphonesFront(ctx);
+    this.drawLifeMouth(ctx, wShift);
     drawHolidayOutfit(ctx, this.holidayFrame, this.headsetSpring.x > 0.1, hwScale);
 
     ctx.restore();

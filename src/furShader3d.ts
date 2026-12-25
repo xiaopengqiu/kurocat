@@ -459,6 +459,7 @@ export class FurShaderSystem {
       uSpotMeta: { value: Array.from({ length: MAX_CUSTOM_SPOTS }, () => new THREE.Vector4()) },
       // GPU body+head deformation uniforms (eliminates 4,745-vert CPU deformation + computeVertexNormals + PCIe upload every frame!)
       uSwitchWalk: { value: 0 },
+      uTorsoStretch: { value: new THREE.Vector4() },
       uBend: { value: new THREE.Vector4(0, 0, 0, 0) }, // (x, z, squash, bellySwell)
       uHeadRot: { value: new THREE.Vector3(-0.04, 0, 0) }, // (pitch, yaw, roll) Euler YXZ
     };
@@ -466,6 +467,10 @@ export class FurShaderSystem {
 
   public setSwitchWalk(amount: number): void {
     this.uniforms.uSwitchWalk.value = amount;
+  }
+
+  public setTorsoStretch(stretch: number, lift: number, slim: number, wiggle: number): void {
+    (this.uniforms.uTorsoStretch.value as THREE.Vector4).set(stretch, lift, slim, wiggle);
   }
 
   public setBodyDeform(
@@ -491,6 +496,7 @@ export class FurShaderSystem {
       #ifdef CAT_BODY
         uniform vec4 uBend;
         uniform float uSwitchWalk;
+        uniform vec4 uTorsoStretch;
         uniform vec3 uHeadRot;
       #endif
       ${WALK_SURFACE_GLSL}
@@ -528,6 +534,31 @@ export class FurShaderSystem {
           float swell = 1.0 + uBend.w * smoothstep(1.30, 0.65, y0) * smoothstep(0.0, 0.25, y0);
 
           vec3 pDef = vec3(x0 * swell, y0, z0 * swell);
+
+          // The wand pose only moves vertices below the neck.
+          float torsoT = clamp((1.14 - y0) / 1.14, 0.0, 1.0);
+          if (torsoT > 0.0001) {
+            float rumpW = smoothstep(0.0, 1.0, torsoT);
+            float compactW = smoothstep(0.0, 0.42, torsoT);
+            float waistArch = sin(torsoT * 3.14159265);
+            float slimMul = 1.0 - uTorsoStretch.z * compactW;
+            pDef.x *= slimMul;
+            pDef.z *= slimMul;
+            pDef.y -= uTorsoStretch.x * rumpW;
+            pDef.z -= uTorsoStretch.y * (rumpW + 0.18 * waistArch);
+            float wig = uTorsoStretch.w * rumpW;
+            if (abs(wig) > 0.0001) {
+              pDef.x += wig;
+              pDef.z -= abs(wig) * 0.18;
+              float rAng = wig * 0.42;
+              float rc = cos(rAng), rs = sin(rAng);
+              float rx = pDef.x * rc - pDef.z * rs;
+              float rz = pDef.x * rs + pDef.z * rc;
+              pDef.x = mix(pDef.x, rx, rumpW);
+              pDef.z = mix(pDef.z, rz, rumpW);
+            }
+            localNrm.y += uTorsoStretch.y * 0.25 * rumpW * localNrm.z;
+          }
 
           if (headW > 0.001) {
             float ax = uHeadRot.x * headW;

@@ -120,6 +120,30 @@ export class CatSwitchAnimation {
     return this.lastStyle = chooseCatSwitchStyle(this.lastStyle);
   }
 
+  beginOverlay(canvases: HTMLCanvasElement[], restore: () => void) {
+    this.cancel();
+    this.restore = restore;
+    this.stage.append(...canvases);
+    const active = () => this.restore === restore;
+    return {
+      active,
+      run: (duration: number, paint: (elapsed: number) => void) => {
+        const start = performance.now();
+        const tick = (now: number) => {
+          if (!active()) return;
+          const elapsed = now - start;
+          if (elapsed >= duration) {
+            this.cancel();
+            return;
+          }
+          paint(elapsed);
+          this.frame = requestAnimationFrame(tick);
+        };
+        tick(start);
+      },
+    };
+  }
+
   play(
     oldCat: HTMLCanvasElement,
     angryCat: HTMLCanvasElement,
@@ -129,19 +153,10 @@ export class CatSwitchAnimation {
     frames?: { outgoing: HTMLCanvasElement[]; incoming: HTMLCanvasElement[] },
     style: CatSwitchStyle = 'grumpy',
   ): void {
-    this.cancel();
-    this.restore = restore;
-    this.stage.append(oldCat, angryCat, newCat);
-    const start = performance.now();
+    const playback = this.beginOverlay([oldCat, angryCat, newCat], restore);
     let lastSample = -1;
     let lastOutgoing: HTMLCanvasElement | null = null;
-    const tick = (now: number) => {
-      if (this.restore !== restore) return;
-      const elapsed = now - start;
-      if (elapsed >= CAT_SWITCH_MS) {
-        this.cancel();
-        return;
-      }
+    playback.run(CAT_SWITCH_MS, elapsed => {
       const pose = catSwitchPose(elapsed, style);
       oldCat.hidden = pose.angry;
       angryCat.hidden = !pose.angry;
@@ -161,9 +176,7 @@ export class CatSwitchAnimation {
       }
       outgoing.style.transform = `translate(${pose.oldX}%, ${pose.oldY}%) rotate(${spatial ? 0 : pose.oldTilt}deg)`;
       newCat.style.transform = `translate(${pose.newX}%, ${pose.newY}%) rotate(${pose.newTilt}deg)`;
-      this.frame = requestAnimationFrame(tick);
-    };
-    tick(start);
+    });
   }
 
   cancel(): void {
